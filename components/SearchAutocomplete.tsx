@@ -293,10 +293,10 @@ export function SearchAutocomplete({
     isFocused && showSuggestions && suggestions.length > 0 && !searching;
 
   return (
-    <div ref={wrapperRef} className="relative z-50 w-full overflow-visible">
-      <form onSubmit={handleSubmit} className="relative z-50 flex items-center gap-2">
-        <div className="relative flex-1">
-          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+    <div ref={wrapperRef} className="relative z-50 w-full max-w-full overflow-visible">
+      <form onSubmit={handleSubmit} className="relative z-50 flex w-full items-center gap-2">
+        <div className="relative min-w-0 flex-1">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <input
             ref={inputRef}
             type="text"
@@ -321,8 +321,8 @@ export function SearchAutocomplete({
             aria-label="Search YouTube songs"
             autoComplete="off"
             className={cn(
-              'w-full rounded-2xl border border-white/10 bg-night-900/90 pl-10 pr-9 text-sm text-white placeholder:text-slate-500 transition focus:border-amber-400/70 focus:outline-none focus:ring-2 focus:ring-amber-400/20',
-              compact ? 'py-2.5' : 'py-3.5 text-base sm:text-sm'
+              'w-full rounded-2xl border border-white/10 bg-night-900/90 pl-9 pr-10 text-white placeholder:text-slate-500 transition focus:border-amber-400/70 focus:outline-none focus:ring-2 focus:ring-amber-400/20',
+              compact ? 'min-h-[42px] py-2.5 text-sm' : 'min-h-[46px] py-3 text-base sm:text-sm'
             )}
           />
           {query && (
@@ -330,7 +330,7 @@ export function SearchAutocomplete({
               type="button"
               onClick={handleClear}
               aria-label="Clear search"
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-lg p-1 text-slate-400 hover:bg-white/10 hover:text-white"
+              className="absolute right-1.5 top-1/2 flex min-h-[34px] min-w-[34px] -translate-y-1/2 items-center justify-center rounded-lg text-slate-400 hover:bg-white/10 hover:text-white"
             >
               <X className="h-4 w-4" />
             </button>
@@ -341,15 +341,15 @@ export function SearchAutocomplete({
           disabled={searching || !query.trim()}
           className={cn(
             'shrink-0 inline-flex items-center justify-center gap-1.5 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 font-bold text-night-950 transition hover:brightness-110 disabled:opacity-40',
-            compact ? 'px-3.5 py-2.5 text-xs' : 'px-5 py-3.5 text-sm'
+            compact ? 'min-h-[42px] px-3 sm:px-3.5 py-2.5 text-xs' : 'min-h-[46px] px-4 sm:px-5 py-3 text-sm'
           )}
         >
           {searching ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Search'}
         </button>
 
-        {/* Floating autocomplete dropdown — mounted ONLY while focused & idle */}
+        {/* Floating autocomplete dropdown — constrained to input width with mobile keyboard scroll */}
         {shouldShowDropdown && (
-          <ul className="absolute left-0 right-0 top-[calc(100%+6px)] z-[120] rounded-2xl border border-white/20 bg-zinc-900/95 shadow-2xl backdrop-blur-xl divide-y divide-white/[0.05]">
+          <ul className="absolute left-0 right-0 top-[calc(100%+6px)] z-[120] w-full max-w-full max-h-[60dvh] overflow-y-auto overscroll-contain rounded-2xl border border-white/20 bg-zinc-900/95 shadow-2xl backdrop-blur-xl divide-y divide-white/[0.05]">
             {suggestions.map((s) => (
               <li key={s}>
                 <button
@@ -359,7 +359,7 @@ export function SearchAutocomplete({
                     handleSelectSuggestion(s);
                   }}
                   onClick={() => handleSelectSuggestion(s)}
-                  className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm text-slate-100 transition hover:bg-white/10 hover:text-white first:rounded-t-2xl last:rounded-b-2xl"
+                  className="flex min-h-[44px] w-full items-center gap-3 px-3.5 sm:px-4 py-2.5 text-left text-sm text-slate-100 transition hover:bg-white/10 hover:text-white first:rounded-t-2xl last:rounded-b-2xl"
                 >
                   <Search className="h-3.5 w-3.5 shrink-0 text-amber-400/80" />
                   <span className="truncate">{s}</span>
@@ -372,7 +372,7 @@ export function SearchAutocomplete({
 
       {/* Search results */}
       {(searching || hasSearched) && (
-        <div className={cn('relative z-20 mt-3', compact ? 'max-h-72 overflow-y-auto pr-1' : '')}>
+        <div className={cn('relative z-20 mt-3', compact ? 'max-h-[45dvh] lg:max-h-72 overflow-y-auto pr-1' : '')}>
           {searching && (
             <div className="flex items-center justify-center gap-2 rounded-2xl border border-white/10 bg-white/[0.03] py-6 text-sm text-slate-400">
               <Loader2 className="h-4 w-4 animate-spin text-amber-400" />
@@ -411,23 +411,23 @@ export function SearchAutocomplete({
                 return (
                   <div
                     key={track.videoId}
-                    className="flex items-center gap-3 rounded-2xl border border-white/[0.08] bg-white/[0.035] p-2.5 transition hover:border-white/15 hover:bg-white/[0.06]"
+                    className="flex items-center gap-2 sm:gap-3 rounded-2xl border border-white/[0.08] bg-white/[0.035] p-2 sm:p-2.5 transition hover:border-white/15 hover:bg-white/[0.06] min-w-0"
                   >
-                    <div className="relative h-12 w-16 shrink-0 overflow-hidden rounded-xl bg-night-950">
+                    <div className="relative h-11 w-14 sm:h-12 sm:w-16 shrink-0 overflow-hidden rounded-xl bg-night-950">
                       <img
                         src={track.thumbnail}
                         alt={track.title}
                         className="h-full w-full object-cover"
                         loading="lazy"
                       />
-                      <span className="absolute bottom-1 right-1 rounded bg-black/80 px-1 py-0.5 font-mono text-[10px] font-medium text-white">
+                      <span className="absolute bottom-1 right-1 rounded bg-black/80 px-1 py-0.5 font-mono text-[10px] font-medium text-white tabular-nums">
                         {track.duration || formatTime(track.seconds)}
                       </span>
                     </div>
 
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-semibold text-white">{track.title}</p>
-                      <p className="truncate text-xs text-slate-400">{track.author}</p>
+                      <p className="truncate text-xs sm:text-sm font-semibold text-white">{track.title}</p>
+                      <p className="truncate text-[11px] sm:text-xs text-slate-400">{track.author}</p>
                     </div>
 
                     <button
@@ -435,7 +435,7 @@ export function SearchAutocomplete({
                       disabled={disabled}
                       onClick={() => handleAdd(track)}
                       className={cn(
-                        'shrink-0 inline-flex min-w-[78px] items-center justify-center gap-1 rounded-xl px-3 py-2 text-xs font-bold transition',
+                        'shrink-0 inline-flex min-h-[40px] min-w-[68px] sm:min-w-[78px] items-center justify-center gap-1 rounded-xl px-2.5 sm:px-3 py-2 text-xs font-bold transition',
                         isAdded
                           ? 'border border-emerald-500/30 bg-emerald-500/15 text-emerald-300 cursor-default'
                           : isAdding

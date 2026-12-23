@@ -1,23 +1,36 @@
 import type { HeatmapResult, QueueItem, SearchResult } from '@/types';
-import { searchYouTubeMusic } from './youtube-search';
+import {
+  isDuplicateSongTitle,
+  NON_MUSIC_TITLE_PATTERN,
+  normalizeSongKey,
+  searchYouTubeMusic,
+} from './youtube-search';
 import { detectBestPartHeatmap, isLegacyFixedHeatmapCache } from './youtube-heatmap';
 import { getHeatmapPreview, getSongCache, saveHeatmapPreview, setSongCache } from './store';
 
-const FALLBACK_PARTY_QUERIES = [
-  'Bollywood party dance hit song',
-  'Diljit Dosanjh hit party song',
-  'Punjabi dance banger song',
-  'AP Dhillon hit song',
-  'Badshah upbeat party song',
-  'The Weeknd Dua Lipa dance hit',
-  'Global pop club banger song',
-  'Arijit Singh upbeat hit song',
-  'Calvin Harris Avicii party anthem',
-  'Karan Aujla hit song',
-];
+const MIN_AUTOPLAY_SEC = 120; // 2 min
+const MAX_AUTOPLAY_SEC = 420; // 7 min
 
-const COMPILATION_NOISE =
-  /\b(jukebox|nonstop|non-stop|mashup|megamix|1 hour|2 hour|full album|playlist|lo-fi|lofi|slowed|reverb|karaoke|instrumental|reaction|tutorial|interview|podcast|status|shorts)\b/i;
+const FALLBACK_PARTY_QUERIES = [
+  'latest Bollywood party hit song',
+  'Bollywood dance club hit song',
+  '2010s Bollywood club anthem song',
+  'Punjabi dance party hit song',
+  'Hindi roadtrip hit song',
+  'global pop EDM dance hit song',
+  'Arijit Singh hit song official',
+  'Diljit Dosanjh hit song official',
+  'Badshah party hit song official',
+  'AP Dhillon hit song official',
+  'Karan Aujla hit song official',
+  'Shreya Ghoshal hit song official',
+  'Pritam Bollywood hit song',
+  'The Weeknd hit song official',
+  'Dua Lipa dance hit song official',
+  'Calvin Harris EDM party song',
+  'Neha Kakkar Yo Yo Honey Singh party song',
+  'Shubh Punjabi hit song official',
+];
 
 function cleanSeedText(raw: string | null | undefined): string {
   if (!raw) return '';
@@ -42,27 +55,36 @@ function shuffle<T>(arr: T[]): T[] {
 }
 
 function buildSearchQueries(seedTrack: QueueItem | null): string[] {
-  const queries: string[] = [];
+  const seedQueries: string[] = [];
 
   if (seedTrack) {
     const author = cleanSeedText(seedTrack.author);
     const title = cleanSeedText(seedTrack.title);
 
     if (author && author.toLowerCase() !== 'unknown artist') {
-      queries.push(`${author} hit party song`);
-      queries.push(`${author} popular song`);
+      seedQueries.push(`${author} hit party song`);
+      seedQueries.push(`${author} popular song`);
     }
     if (title) {
-      queries.push(`${title} similar songs`);
-    }
-    if (author && title) {
-      queries.push(`${author} ${title.split(' ').slice(0, 2).join(' ')} vibe song`);
+      seedQueries.push(`${title} similar songs`);
     }
   }
 
-  // Append shuffled party fallbacks so Auto-DJ never runs out of songs
-  queries.push(...shuffle(FALLBACK_PARTY_QUERIES).slice(0, 4));
-  return queries;
+  // Mix 1 random seed query (when available) with a shuffled diverse party pool
+  // so Auto-DJ keeps the vibe fresh without repeating the same 5–6 tracks.
+  const shuffledFallbacks = shuffle(FALLBACK_PARTY_QUERIES);
+  const shuffledSeeds = shuffle(seedQueries);
+
+  if (shuffledSeeds.length > 0) {
+    return [
+      shuffledFallbacks[0],
+      shuffledSeeds[0],
+      ...shuffledFallbacks.slice(1, 6),
+      ...shuffledSeeds.slice(1),
+    ];
+  }
+
+  return shuffledFallbacks.slice(0, 7);
 }
 
 export interface AutoplayRecommendation {
@@ -81,8 +103,21 @@ export interface AutoplayRecommendation {
 export async function pickAutoplayRecommendation(options: {
   seedTrack: QueueItem | null;
   excludeVideoIds: Set<string>;
+  excludeTitles?: string[];
 }): Promise<AutoplayRecommendation | null> {
-  const { seedTrack, excludeVideoIds } = options;
+  const { seedTrack, excludeVideoIds, excludeTitles = [] } = options;
+
+  // Build normalized title dedup set from all queued/played/skipped songs in this room
+  const excludedTitleKeys = new Set<string>();
+  for (const title of excludeTitles) {
+    const key = normalizeSongKey(title);
+    if (key) excludedTitleKeys.add(key);
+  }
+  if (seedTrack?.title) {
+    const seedKey = normalizeSongKey(seedTrack.title);
+    if (seedKey) excludedTitleKeys.add(seedKey);
+  }
+
   const queries = buildSearchQueries(seedTrack);
 
   let chosen: SearchResult | null = null;
@@ -91,7 +126,8 @@ export async function pickAutoplayRecommendation(options: {
   for (const query of queries) {
     let results: SearchResult[] = [];
     try {
-      const searchRes = await searchYouTubeMusic(query);
+      // Fetch wider result set (top 20) before deduplicating
+      const searchRes = await searchYouTubeMusic(query, { limit: 20, bypassCache: true });
       results = searchRes.results;
     } catch {
       continue;
@@ -99,21 +135,16 @@ export async function pickAutoplayRecommendation(options: {
 
     const candidates = results.filter((r) => {
       if (!r.videoId || excludeVideoIds.has(r.videoId)) return false;
-      if (r.seconds < 90 || r.seconds > 420) return false;
-      if (COMPILATION_NOISE.test(r.title)) return false;
+      if (r.seconds < MIN_AUTOPLAY_SEC || r.seconds > MAX_AUTOPLAY_SEC) return false;
+      if (NON_MUSIC_TITLE_PATTERN.test(r.title)) return false;
+      if (isDuplicateSongTitle(r.title, excludedTitleKeys)) return false;
       return true;
     });
 
-    // Fallback to looser duration filter if strict pool was empty
-    const pool =
-      candidates.length > 0
-        ? candidates
-        : results.filter((r) => r.videoId && !excludeVideoIds.has(r.videoId));
-
-    if (pool.length > 0) {
-      // Pick randomly from top 4 matches to keep the party feeling fresh & varied
-      const topSlice = pool.slice(0, Math.min(4, pool.length));
-      chosen = topSlice[Math.floor(Math.random() * topSlice.length)];
+    if (candidates.length > 0) {
+      // Pick randomly across the whole filtered pool for maximum variety
+      const topPool = candidates.slice(0, Math.min(12, candidates.length));
+      chosen = topPool[Math.floor(Math.random() * topPool.length)];
       chosenQuery = query;
       break;
     }

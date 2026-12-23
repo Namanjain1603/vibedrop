@@ -116,7 +116,7 @@ export default function GuestJoinPage({
 
   if (loading) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center gap-3 p-4">
+      <div className="flex min-h-[100dvh] flex-col items-center justify-center gap-3 p-4">
         <Loader2 className="h-8 w-8 animate-spin text-amber-400" />
         <p className="text-sm text-slate-400">Connecting to party {roomCode}...</p>
       </div>
@@ -125,8 +125,8 @@ export default function GuestJoinPage({
 
   if (error || !room) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center p-6 text-center">
-        <div className="glass-panel max-w-sm rounded-3xl p-7">
+      <div className="flex min-h-[100dvh] flex-col items-center justify-center p-4 sm:p-6 text-center">
+        <div className="glass-panel w-full max-w-sm rounded-3xl p-6 sm:p-7">
           <ShieldAlert className="mx-auto mb-3 h-10 w-10 text-rose-400" />
           <h1 className="text-xl font-bold text-white">Room Not Found</h1>
           <p className="mt-2 text-sm text-slate-400">
@@ -134,7 +134,7 @@ export default function GuestJoinPage({
           </p>
           <Link
             href="/"
-            className="mt-5 inline-flex items-center justify-center rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 px-6 py-3 text-sm font-bold text-night-950"
+            className="mt-5 inline-flex min-h-[44px] items-center justify-center rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 px-6 py-3 text-sm font-bold text-night-950"
           >
             Try Another Code
           </Link>
@@ -144,27 +144,27 @@ export default function GuestJoinPage({
   }
 
   return (
-    <div className="min-h-screen pb-14">
+    <div className="min-h-[100dvh] pb-[max(3.5rem,env(safe-area-inset-bottom))] overflow-x-clip">
       {/* Compact Sticky Header + Now Playing Mini-Bar */}
-      <div className="sticky top-0 z-[60] border-b border-white/[0.08] bg-night-950/90 backdrop-blur-xl">
-        <div className="mx-auto max-w-xl px-4 py-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <Link href="/">
+      <div className="sticky top-0 z-[60] border-b border-white/[0.08] bg-night-950/90 backdrop-blur-xl pt-[env(safe-area-inset-top)]">
+        <div className="mx-auto max-w-xl px-3 sm:px-4 py-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <Link href="/" className="shrink-0">
               <BrandLogo size="sm" />
             </Link>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
               <button
                 type="button"
                 onClick={() => setEditingName((v) => !v)}
-                className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-[11px] font-medium text-slate-200 hover:bg-white/10"
+                className="inline-flex min-h-[36px] max-w-[110px] sm:max-w-[140px] items-center gap-1 rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-[11px] font-medium text-slate-200 hover:bg-white/10"
               >
-                <UserRound className="h-3 w-3 text-violet-300" />
-                {guestName.trim() || 'Guest'}
+                <UserRound className="h-3 w-3 shrink-0 text-violet-300" />
+                <span className="truncate">{guestName.trim() || 'Guest'}</span>
               </button>
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/30 bg-amber-500/10 px-2.5 py-1 font-mono text-xs font-bold text-amber-300">
+              <span className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-full border border-amber-400/30 bg-amber-500/10 px-2.5 py-1 font-mono text-xs font-bold text-amber-300 tabular-nums">
                 <span
                   className={cn(
-                    'h-1.5 w-1.5 rounded-full',
+                    'h-1.5 w-1.5 shrink-0 rounded-full',
                     connected ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'
                   )}
                 />
@@ -312,21 +312,21 @@ export default function GuestJoinPage({
       </div>
 
       {/* Main Mobile-First Content */}
-      <main className="relative z-10 mx-auto max-w-xl px-4 pt-4 space-y-5 overflow-visible">
+      <main className="relative z-10 mx-auto max-w-xl px-3 sm:px-4 pt-3.5 sm:pt-4 space-y-4 sm:space-y-5 overflow-visible">
         {/* Paused Banner */}
         {room.is_paused && (
-          <div className="relative z-10 flex items-center gap-2.5 rounded-2xl border border-rose-500/35 bg-rose-500/15 px-4 py-3 text-sm font-semibold text-rose-200">
+          <div className="relative z-10 flex items-center gap-2.5 rounded-2xl border border-rose-500/35 bg-rose-500/15 px-3.5 sm:px-4 py-3 text-xs sm:text-sm font-semibold text-rose-200">
             <PauseCircle className="h-5 w-5 shrink-0 text-rose-400" />
             <span>Host has paused new song requests right now.</span>
           </div>
         )}
 
         {/* Search Section — Elevated Stacking Context so dropdown always floats above Up Next */}
-        <section className="glass-panel relative z-40 overflow-visible rounded-3xl p-4 shadow-glass">
-          <div className="mb-2.5 flex items-center justify-between">
+        <section className="glass-panel relative z-40 overflow-visible rounded-3xl p-3 sm:p-4 shadow-glass">
+          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-1.5">
             <h1 className="text-sm font-extrabold text-white">Drop a Song</h1>
             <span className="text-[11px] text-amber-300/90 inline-flex items-center gap-1">
-              <Flame className="h-3 w-3" />
+              <Flame className="h-3 w-3 shrink-0" />
               Auto-detects best part
             </span>
           </div>
@@ -342,7 +342,7 @@ export default function GuestJoinPage({
 
         {/* Live Up Next Queue — Lower Stacking Context */}
         <section className="relative z-10 space-y-3">
-          <div className="flex items-center justify-between gap-2 px-1">
+          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 px-1">
             <div className="flex items-center gap-2 min-w-0">
               <ListMusic className="h-4 w-4 shrink-0 text-amber-400" />
               {(() => {
@@ -399,9 +399,9 @@ export default function GuestJoinPage({
                 return (
                   <div
                     key={item.id}
-                    className="glass-card flex items-center gap-3 rounded-2xl p-2.5"
+                    className="glass-card flex items-center gap-2 sm:gap-3 rounded-2xl p-2 sm:p-2.5 min-w-0"
                   >
-                    <div className="relative h-12 w-16 shrink-0 overflow-hidden rounded-xl bg-night-950">
+                    <div className="relative h-11 w-14 sm:h-12 sm:w-16 shrink-0 overflow-hidden rounded-xl bg-night-950">
                       <img
                         src={
                           item.thumbnail ||
@@ -417,25 +417,25 @@ export default function GuestJoinPage({
                     </div>
 
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-semibold text-white">{item.title}</p>
+                      <p className="truncate text-xs sm:text-sm font-semibold text-white">{item.title}</p>
                       <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-slate-400">
                         <span
                           className={cn(
-                            'inline-flex items-center gap-0.5 font-mono font-semibold',
+                            'inline-flex items-center gap-0.5 font-mono font-semibold tabular-nums',
                             item.has_heatmap ? 'text-amber-300' : 'text-violet-300'
                           )}
                         >
-                          <Flame className="h-3 w-3" />
+                          <Flame className="h-3 w-3 shrink-0" />
                           {formatTime(item.start_sec)}–{formatTime(item.end_sec)}
                         </span>
-                        <span className="inline-flex items-center gap-1 truncate">
+                        <span className="inline-flex items-center gap-1 truncate min-w-0">
                           {item.added_by === 'Auto-DJ' ? (
                             <span className="inline-flex items-center gap-0.5 rounded-full bg-violet-500/20 px-1.5 py-0.5 text-[10px] font-bold text-violet-300">
                               <Sparkles className="h-2.5 w-2.5" />
                               Auto-DJ
                             </span>
                           ) : (
-                            <>by {item.added_by}</>
+                            <span className="truncate">by {item.added_by}</span>
                           )}
                         </span>
                       </div>
@@ -445,7 +445,7 @@ export default function GuestJoinPage({
                       type="button"
                       onClick={() => void handleToggleUpvote(item.id)}
                       className={cn(
-                        'shrink-0 inline-flex flex-col items-center justify-center rounded-xl border px-3 py-2 min-w-[50px] transition active:scale-95',
+                        'shrink-0 inline-flex flex-col items-center justify-center rounded-xl border px-2.5 sm:px-3 py-1.5 sm:py-2 min-h-[44px] min-w-[46px] sm:min-w-[50px] transition active:scale-95',
                         isUpvoted
                           ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-300'
                           : 'border-white/10 bg-white/5 text-slate-300 hover:bg-white/10 hover:text-white'

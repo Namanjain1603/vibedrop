@@ -5,16 +5,72 @@ import { getYoutubeThumbnail } from './utils';
 
 const MIN_MUSIC_SEC = 90; // 1.5 min
 const MAX_MUSIC_SEC = 480; // 8 min
-const MAX_RESULTS = 8;
+const DEFAULT_MAX_RESULTS = 8;
 
-const NON_MUSIC_TITLE_PATTERN =
-  /\b(podcast|interview|trailer|teaser|vlog|reaction|review|explained|tutorial|news|comedy|standup|stand-up|episode|full movie|scene|gameplay|shorts|unboxing|debate|documentary|lecture|audiobook|webinar|prank|skit|challenge|compilation|1 hour|2 hour|nonstop|non-stop|jukebox)\b/i;
+export const NON_MUSIC_TITLE_PATTERN =
+  /\b(podcast|interview|trailer|teaser|vlog|reaction|review|explained|tutorial|news|comedy|standup|stand-up|episode|full movie|scene|gameplay|shorts|unboxing|debate|documentary|lecture|audiobook|webinar|prank|skit|challenge|compilation|1 hour|2 hour|nonstop|non-stop|non stop|jukebox|vs|versus|comparison|compare|ranking|top 10|top 5|top 20|best of|mashup|megamix|playlist|slowed|reverb|8d|lofi|lo-fi|status|whatsapp|edit|behind the scenes|making of)\b/i;
 
 const MUSIC_AUTHOR_PATTERN =
   /(-\s*topic\b|\bvevo\b|t-series|sony music|zee music|\byrf\b|\btips\b|saregama|speed records|universal music|warner music|atlantic records|columbia records|republic records|def jam|interscope|spinnin|monstercat|desi melodi|white hill|geet mp3|jatt life|official|music|records|audio|beats|label|productions)/i;
 
 const MUSIC_SIGNAL_PATTERN =
-  /\b(song|songs|audio|lyrical|lyric|lyrics|official video|music video|official audio|remix|cover|mashup|acoustic|unplugged|visualizer|ft\.?|feat\.?|prod\.?|single|track|ost|soundtrack|anthem|theme song)\b/i;
+  /\b(song|songs|audio|lyrical|lyric|lyrics|official video|music video|official audio|remix|cover|acoustic|unplugged|visualizer|ft\.?|feat\.?|prod\.?|single|track|ost|soundtrack|anthem|theme song)\b/i;
+
+const TITLE_NOISE_WORDS_PATTERN =
+  /\b(official|video|full|song|audio|lyrical|lyric|hd|4k|music|version|extended|remix|ft|feat|presents)\b/g;
+
+/**
+ * Normalizes a YouTube song title into a canonical dedup key so different uploads
+ * of the same track (Official Video, Full Video, Lyrical Video, etc.) match cleanly.
+ */
+export function normalizeSongKey(title: string): string {
+  return title
+    .toLowerCase()
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/\[[^\]]*\]/g, ' ')
+    .replace(/\|.*$/g, ' ')
+    .replace(TITLE_NOISE_WORDS_PATTERN, ' ')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * Returns true if `candidateTitle` matches any key in `existingKeys` by exact
+ * normalized key OR high token overlap (>= 80%).
+ */
+export function isDuplicateSongTitle(
+  candidateTitle: string,
+  existingKeys: Set<string>
+): boolean {
+  const key = normalizeSongKey(candidateTitle);
+  if (!key) return false;
+  if (existingKeys.has(key)) return true;
+
+  const candidateTokens = new Set(key.split(' ').filter((t) => t.length >= 2));
+  if (candidateTokens.size === 0) return false;
+
+  for (const existing of existingKeys) {
+    if (!existing) continue;
+    if (existing.includes(key) || key.includes(existing)) {
+      if (Math.min(existing.length, key.length) >= 6) return true;
+    }
+
+    const existingTokens = new Set(existing.split(' ').filter((t) => t.length >= 2));
+    if (existingTokens.size === 0) continue;
+
+    let overlap = 0;
+    for (const token of candidateTokens) {
+      if (existingTokens.has(token)) overlap++;
+    }
+    const minSize = Math.min(candidateTokens.size, existingTokens.size);
+    if (minSize > 0 && overlap / minSize >= 0.8) {
+      return true;
+    }
+  }
+
+  return false;
+}
 
 function isMusicCandidate(video: {
   title?: string;
@@ -39,18 +95,25 @@ function isMusicCandidate(video: {
   return hasMusicAuthor || hasMusicTitle || hasMusicDesc;
 }
 
-export async function searchYouTubeMusic(rawQuery: string): Promise<{
+export async function searchYouTubeMusic(
+  rawQuery: string,
+  options?: { limit?: number; bypassCache?: boolean }
+): Promise<{
   results: SearchResult[];
   cached: boolean;
 }> {
   const query = rawQuery.trim();
+  const limit = Math.max(1, Math.min(25, options?.limit ?? DEFAULT_MAX_RESULTS));
   if (!query) {
     return { results: [], cached: false };
   }
 
-  const cached = getCachedSearch(query);
-  if (cached) {
-    return { results: cached, cached: true };
+  const useCache = !options?.bypassCache && limit === DEFAULT_MAX_RESULTS;
+  if (useCache) {
+    const cached = getCachedSearch(query);
+    if (cached) {
+      return { results: cached, cached: true };
+    }
   }
 
   const filtered: SearchResult[] = [];
@@ -75,7 +138,7 @@ export async function searchYouTubeMusic(rawQuery: string): Promise<{
         thumbnail: v.thumbnail || getYoutubeThumbnail(videoId),
       });
 
-      if (filtered.length >= MAX_RESULTS) break;
+      if (filtered.length >= limit) break;
     }
   };
 
@@ -85,10 +148,12 @@ export async function searchYouTubeMusic(rawQuery: string): Promise<{
   // If the query itself was brief (e.g. song name only) and yielded few verified
   // music tracks, augment with a music-intent search — unless the query explicitly
   // asks for a non-music category (e.g. "podcast", "vlog", "tutorial").
-  if (filtered.length < 3 && !NON_MUSIC_TITLE_PATTERN.test(query)) {
+  if (filtered.length < Math.min(3, limit) && !NON_MUSIC_TITLE_PATTERN.test(query)) {
     await collectFromSearch(`${query} song audio`);
   }
 
-  setCachedSearch(query, filtered);
+  if (useCache) {
+    setCachedSearch(query, filtered);
+  }
   return { results: filtered, cached: false };
 }

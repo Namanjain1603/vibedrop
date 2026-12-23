@@ -95,6 +95,7 @@ export async function POST(req: NextRequest) {
           getLastPlayedTrack(room.id),
           getRoomVideoIds(room.id),
         ]);
+        const excludeTitles = (snap?.items || []).map((i) => i.title);
 
         const extraExcludes = Array.isArray(body.excludeVideoIds) ? body.excludeVideoIds : [];
         for (const vid of extraExcludes) {
@@ -104,6 +105,7 @@ export async function POST(req: NextRequest) {
         const recommendation = await pickAutoplayRecommendation({
           seedTrack,
           excludeVideoIds: excludeIds,
+          excludeTitles,
         });
 
         if (!recommendation) {
@@ -160,13 +162,16 @@ export async function POST(req: NextRequest) {
 
     // 2. RECOMMEND ONLY (legacy read-only support)
     if (action === 'recommend') {
-      const [seedTrack, excludeIds] = await Promise.all([
+      const [seedTrack, excludeIds, snap] = await Promise.all([
         getLastPlayedTrack(room.id),
         getRoomVideoIds(room.id),
+        getRoomSnapshot(roomCode),
       ]);
+      const excludeTitles = (snap?.items || []).map((i) => i.title);
       const recommendation = await pickAutoplayRecommendation({
         seedTrack,
         excludeVideoIds: excludeIds,
+        excludeTitles,
       });
       if (!recommendation) {
         return NextResponse.json({ error: 'No fresh recommendations found.' }, { status: 404 });
@@ -226,9 +231,11 @@ export async function POST(req: NextRequest) {
         getLastPlayedTrack(room.id),
         getRoomVideoIds(room.id),
       ]);
+      const excludeTitles = (snapshot?.items || []).map((i) => i.title);
       const rec = await pickAutoplayRecommendation({
         seedTrack,
         excludeVideoIds: excludeIds,
+        excludeTitles,
       });
       if (!rec) {
         const advanced = await advanceToNextTrack(roomCode, currentItemId, finishStatus);

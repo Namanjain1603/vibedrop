@@ -511,7 +511,7 @@ function HostDashboardContent({ roomCode }: { roomCode: string }) {
 
   if (loading || pinChecking) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center gap-3">
+      <div className="flex min-h-[100dvh] flex-col items-center justify-center gap-3">
         <Loader2 className="h-8 w-8 animate-spin text-amber-400" />
         <p className="text-sm text-slate-400">Warming up DJ booth {roomCode}...</p>
       </div>
@@ -520,8 +520,8 @@ function HostDashboardContent({ roomCode }: { roomCode: string }) {
 
   if (error || !room) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center p-6 text-center">
-        <div className="glass-panel max-w-md rounded-3xl p-8">
+      <div className="flex min-h-[100dvh] flex-col items-center justify-center p-4 sm:p-6 text-center">
+        <div className="glass-panel w-full max-w-md rounded-3xl p-6 sm:p-8">
           <ShieldAlert className="mx-auto mb-3 h-10 w-10 text-rose-400" />
           <h1 className="text-xl font-bold text-white">Party Room Not Found</h1>
           <p className="mt-2 text-sm text-slate-400">
@@ -529,7 +529,7 @@ function HostDashboardContent({ roomCode }: { roomCode: string }) {
           </p>
           <Link
             href="/"
-            className="mt-6 inline-flex items-center justify-center rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 px-6 py-3 text-sm font-bold text-night-950"
+            className="mt-6 inline-flex min-h-[44px] items-center justify-center rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 px-6 py-3 text-sm font-bold text-night-950"
           >
             Back to Home
           </Link>
@@ -540,12 +540,12 @@ function HostDashboardContent({ roomCode }: { roomCode: string }) {
 
   if (!pinVerified || !hostPin) {
     return (
-      <div className="flex min-h-screen items-center justify-center p-4">
-        <div className="glass-panel w-full max-w-md rounded-3xl p-7 text-center shadow-2xl">
+      <div className="flex min-h-[100dvh] items-center justify-center p-3 sm:p-4">
+        <div className="glass-panel w-full max-w-md rounded-3xl p-5 sm:p-7 text-center shadow-2xl">
           <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-violet-500/20 text-violet-300">
             <KeyRound className="h-6 w-6" />
           </div>
-          <h1 className="text-2xl font-extrabold text-white">Host PIN Required</h1>
+          <h1 className="text-xl sm:text-2xl font-extrabold text-white">Host PIN Required</h1>
           <p className="mt-1.5 text-sm text-slate-400">
             Enter the 4-digit Host PIN for room{' '}
             <span className="font-mono font-bold text-amber-300">{roomCode}</span> to unlock DJ
@@ -559,12 +559,12 @@ function HostDashboardContent({ roomCode }: { roomCode: string }) {
               value={pinInput}
               onChange={(e) => setPinInput(e.target.value)}
               placeholder="••••"
-              className="w-full rounded-2xl border border-white/15 bg-night-950/80 px-4 py-3 text-center font-mono text-2xl tracking-[0.4em] text-white focus:border-amber-400 focus:outline-none"
+              className="min-h-[48px] w-full rounded-2xl border border-white/15 bg-night-950/80 px-4 py-3 text-center font-mono text-2xl tracking-[0.4em] text-white focus:border-amber-400 focus:outline-none"
             />
             {pinError && <p className="text-xs text-rose-400">{pinError}</p>}
             <button
               type="submit"
-              className="w-full rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 py-3 text-sm font-bold text-night-950 hover:brightness-110 transition"
+              className="min-h-[46px] w-full rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 py-3 text-sm font-bold text-night-950 hover:brightness-110 transition"
             >
               Unlock DJ Booth
             </button>
@@ -581,28 +581,28 @@ function HostDashboardContent({ roomCode }: { roomCode: string }) {
   }
 
   return (
-    <div className="min-h-screen flex flex-col">
+    <div className="min-h-[100dvh] flex flex-col overflow-x-clip">
       {/* Top Control Bar */}
-      <header className="sticky top-0 z-[60] border-b border-white/[0.08] bg-night-950/90 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-4">
-            <Link href="/" className="hover:opacity-90 transition">
+      <header className="sticky top-0 z-[60] border-b border-white/[0.08] bg-night-950/90 backdrop-blur-xl pt-[env(safe-area-inset-top)]">
+        <div className="mx-auto flex max-w-[1800px] flex-wrap items-center justify-between gap-2 sm:gap-3 px-3 py-2.5 sm:px-5 sm:py-3 lg:px-6">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3 min-w-0">
+            <Link href="/" className="hover:opacity-90 transition shrink-0">
               <BrandLogo size="sm" />
             </Link>
 
             <button
               type="button"
               onClick={() => setQrOpen(true)}
-              className="inline-flex items-center gap-2 rounded-2xl border border-amber-400/35 bg-amber-500/10 px-3.5 py-1.5 hover:bg-amber-500/20 transition"
+              className="inline-flex min-h-[40px] items-center gap-1.5 sm:gap-2 rounded-2xl border border-amber-400/35 bg-amber-500/10 px-2.5 sm:px-3.5 py-1.5 hover:bg-amber-500/20 transition shrink-0"
               title="Click to show QR Code"
             >
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-amber-300/80">
+              <span className="hidden min-[380px]:inline text-[10px] sm:text-[11px] font-semibold uppercase tracking-wider text-amber-300/80">
                 Room
               </span>
-              <span className="font-mono text-lg font-extrabold tracking-[0.18em] text-amber-300">
+              <span className="font-mono text-sm sm:text-lg font-extrabold tracking-[0.12em] sm:tracking-[0.18em] text-amber-300 tabular-nums">
                 {roomCode}
               </span>
-              <QrCode className="h-4 w-4 text-amber-300" />
+              <QrCode className="h-4 w-4 text-amber-300 shrink-0" />
             </button>
 
             <div className="hidden lg:inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.03] px-2.5 py-1 text-[11px] font-medium text-slate-300">
@@ -623,14 +623,19 @@ function HostDashboardContent({ roomCode }: { roomCode: string }) {
               disabled={busyAction === 'mode'}
               onClick={handleToggleBestPart}
               className={cn(
-                'inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition',
+                'inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border px-2.5 sm:px-3 py-2 text-[11px] sm:text-xs font-bold transition whitespace-nowrap',
                 room.best_part_only
                   ? 'border-amber-400/40 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
                   : 'border-cyan-400/35 bg-cyan-500/15 text-cyan-200 hover:bg-cyan-500/25'
               )}
             >
-              <Flame className="h-3.5 w-3.5" />
-              {room.best_part_only ? 'Best Part Only' : 'Full Song Mode'}
+              <Flame className="h-3.5 w-3.5 shrink-0" />
+              <span className="hidden min-[380px]:inline">
+                {room.best_part_only ? 'Best Part Only' : 'Full Song Mode'}
+              </span>
+              <span className="min-[380px]:hidden">
+                {room.best_part_only ? 'Best' : 'Full'}
+              </span>
             </button>
 
             {/* Auto-DJ Fallback Toggle (When Queue Empty) */}
@@ -639,13 +644,13 @@ function HostDashboardContent({ roomCode }: { roomCode: string }) {
               onClick={handleToggleAutoDj}
               title="Auto-play recommended songs when queue runs empty"
               className={cn(
-                'inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition',
+                'inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border px-2.5 sm:px-3 py-2 text-[11px] sm:text-xs font-bold transition whitespace-nowrap',
                 autoDjEnabled
                   ? 'border-violet-400/45 bg-violet-500/20 text-violet-200 hover:bg-violet-500/30'
                   : 'border-white/10 bg-white/5 text-slate-400 hover:bg-white/10 hover:text-slate-200'
               )}
             >
-              <Sparkles className="h-3.5 w-3.5" />
+              <Sparkles className="h-3.5 w-3.5 shrink-0" />
               <span className="hidden sm:inline">Auto-DJ</span>
               <span>{autoDjEnabled ? 'ON' : 'OFF'}</span>
             </button>
@@ -656,7 +661,7 @@ function HostDashboardContent({ roomCode }: { roomCode: string }) {
               disabled={busyAction === 'pause'}
               onClick={handleTogglePaused}
               className={cn(
-                'inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition',
+                'inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border px-2.5 sm:px-3 py-2 text-[11px] sm:text-xs font-bold transition whitespace-nowrap',
                 room.is_paused
                   ? 'border-rose-400/40 bg-rose-500/20 text-rose-200 hover:bg-rose-500/30'
                   : 'border-white/10 bg-white/5 text-slate-200 hover:bg-white/10'
@@ -664,13 +669,15 @@ function HostDashboardContent({ roomCode }: { roomCode: string }) {
             >
               {room.is_paused ? (
                 <>
-                  <PlayCircle className="h-3.5 w-3.5" />
-                  Requests Paused
+                  <PlayCircle className="h-3.5 w-3.5 shrink-0" />
+                  <span className="hidden min-[440px]:inline">Requests Paused</span>
+                  <span className="min-[440px]:hidden">Paused</span>
                 </>
               ) : (
                 <>
-                  <PauseCircle className="h-3.5 w-3.5" />
-                  Pause Requests
+                  <PauseCircle className="h-3.5 w-3.5 shrink-0" />
+                  <span className="hidden min-[440px]:inline">Pause Requests</span>
+                  <span className="min-[440px]:hidden">Pause</span>
                 </>
               )}
             </button>
@@ -681,7 +688,7 @@ function HostDashboardContent({ roomCode }: { roomCode: string }) {
                 type="button"
                 onClick={() => setShowPin((prev) => !prev)}
                 className={cn(
-                  'inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition',
+                  'inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border px-2.5 sm:px-3 py-2 text-[11px] sm:text-xs font-semibold transition whitespace-nowrap',
                   showPin
                     ? 'border-violet-400/45 bg-violet-500/20 text-violet-100'
                     : 'border-white/10 bg-white/5 text-slate-300 hover:bg-white/10 hover:text-white'
@@ -689,18 +696,18 @@ function HostDashboardContent({ roomCode }: { roomCode: string }) {
                 title={showPin ? 'Hide Host PIN' : 'Show Host PIN'}
                 aria-expanded={showPin}
               >
-                <KeyRound className="h-3.5 w-3.5 text-violet-300" />
+                <KeyRound className="h-3.5 w-3.5 shrink-0 text-violet-300" />
                 {showPin ? (
                   <>
-                    <span className="font-mono font-bold tracking-widest text-violet-100">
+                    <span className="font-mono font-bold tracking-widest text-violet-100 tabular-nums">
                       {hostPin}
                     </span>
-                    <EyeOff className="h-3.5 w-3.5 text-violet-300/80" />
+                    <EyeOff className="h-3.5 w-3.5 shrink-0 text-violet-300/80" />
                   </>
                 ) : (
                   <>
                     <span className="hidden sm:inline">Show PIN</span>
-                    <Eye className="h-3.5 w-3.5 text-slate-400" />
+                    <Eye className="h-3.5 w-3.5 shrink-0 text-slate-400" />
                   </>
                 )}
               </button>
@@ -711,10 +718,11 @@ function HostDashboardContent({ roomCode }: { roomCode: string }) {
               type="button"
               disabled={busyAction === 'clear' || queuedItems.length === 0}
               onClick={handleClearQueue}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/25 bg-rose-500/10 px-3 py-2 text-xs font-semibold text-rose-300 hover:bg-rose-500/20 disabled:opacity-35 transition"
+              className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center gap-1.5 rounded-xl border border-rose-500/25 bg-rose-500/10 px-2.5 sm:px-3 py-2 text-[11px] sm:text-xs font-semibold text-rose-300 hover:bg-rose-500/20 disabled:opacity-35 transition whitespace-nowrap"
               title="Clear queued songs"
+              aria-label="Clear Queue"
             >
-              <Trash2 className="h-3.5 w-3.5" />
+              <Trash2 className="h-3.5 w-3.5 shrink-0" />
               <span className="hidden sm:inline">Clear Queue</span>
             </button>
           </div>
@@ -722,7 +730,7 @@ function HostDashboardContent({ roomCode }: { roomCode: string }) {
       </header>
 
       {/* Main Split-Screen Host Dashboard */}
-      <main className="relative z-10 mx-auto grid w-full max-w-[1440px] flex-1 gap-6 p-4 sm:p-6 lg:grid-cols-12 overflow-visible">
+      <main className="relative z-10 mx-auto flex flex-col lg:grid w-full max-w-[1800px] flex-1 gap-4 sm:gap-5 lg:gap-6 p-3 sm:p-5 lg:p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] lg:grid-cols-12 overflow-visible">
         {/* LEFT PANEL: Dual-Deck Auto-DJ Player */}
         <section className="relative z-10 lg:col-span-7 flex flex-col gap-4">
           <AutoDJPlayer
@@ -822,7 +830,7 @@ function HostDashboardContent({ roomCode }: { roomCode: string }) {
               <span className="text-[11px] text-slate-400 shrink-0">Drag handle to reorder</span>
             </div>
 
-            <div className="flex-1 overflow-y-auto pr-1 max-h-[54vh]">
+            <div className="flex-1 overflow-y-auto pr-1 lg:max-h-[58vh]">
               <HostQueueList
                 items={queuedItems}
                 onReorder={handleReorder}
@@ -905,7 +913,7 @@ export default function HostDashboardPage({
   return (
     <Suspense
       fallback={
-        <div className="flex min-h-screen flex-col items-center justify-center gap-3">
+        <div className="flex min-h-[100dvh] flex-col items-center justify-center gap-3">
           <Loader2 className="h-8 w-8 animate-spin text-amber-400" />
           <p className="text-sm text-slate-400">Loading DJ booth...</p>
         </div>
