@@ -37,7 +37,7 @@ export default function GuestJoinPage({
   const [upvotedIds, setUpvotedIds] = useState<Set<string>>(new Set());
   const [guestName, setGuestNameState] = useState('');
   const [editingName, setEditingName] = useState(false);
-  const [nowTs, setNowTs] = useState(() => Date.now());
+  const [localTimeSec, setLocalTimeSec] = useState(0);
 
   useEffect(() => {
     setUpvotedIds(getUpvotedItemIds(roomCode));
@@ -49,15 +49,52 @@ export default function GuestJoinPage({
     [items]
   );
 
-  const isActivelyPlaying = Boolean(currentTrack && room?.playback_state?.is_playing);
+  const playbackState = room?.playback_state;
+  const isActivelyPlaying = Boolean(currentTrack && playbackState?.is_playing);
+  const isPlayFull = Boolean(playbackState?.play_full);
 
-  // Interpolate smoothly ONLY while Host is actively playing; freeze immediately when paused/stopped
+  // Shared Host/Join formula for effectiveStart and effectiveEnd
+  const effectiveStart =
+    room?.best_part_only && currentTrack ? currentTrack.start_sec : 0;
+  const effectiveEnd = currentTrack
+    ? isPlayFull || !room?.best_part_only
+      ? Math.max(currentTrack.duration_sec, effectiveStart + 5)
+      : Math.max(currentTrack.end_sec, effectiveStart + 5)
+    : 0;
+
+  // Re-sync local ticker immediately whenever Host sends a heartbeat/event or track changes;
+  // advance smoothly by 1s ONLY while is_playing === true and freeze immediately when paused.
   useEffect(() => {
-    if (!isActivelyPlaying) return;
-    setNowTs(Date.now());
-    const interval = setInterval(() => setNowTs(Date.now()), 250);
-    return () => clearInterval(interval);
-  }, [isActivelyPlaying, room?.playback_state?.updated_at]);
+    if (!currentTrack) {
+      setLocalTimeSec(0);
+      return;
+    }
+    const pb = playbackState || {
+      is_playing: false,
+      current_time_sec: 0,
+      play_full: false,
+      updated_at: 0,
+    };
+    const hasHostStarted = pb.updated_at > 0;
+    const syncedTime = hasHostStarted ? pb.current_time_sec : effectiveStart;
+    setLocalTimeSec(Math.max(effectiveStart, Math.min(effectiveEnd, syncedTime)));
+
+    if (!pb.is_playing) return;
+
+    const ticker = setInterval(() => {
+      setLocalTimeSec((prev) => Math.min(effectiveEnd, prev + 1));
+    }, 1000);
+    return () => clearInterval(ticker);
+  }, [
+    currentTrack?.id,
+    playbackState?.is_playing,
+    playbackState?.current_time_sec,
+    playbackState?.updated_at,
+    playbackState?.play_full,
+    effectiveStart,
+    effectiveEnd,
+    isActivelyPlaying,
+  ]);
 
   const queuedItems = useMemo(
     () => items.filter((i) => i.status === 'queued'),
@@ -196,26 +233,18 @@ export default function GuestJoinPage({
           {/* Now Playing Mini-Bar with Real-Time Host Playback Sync */}
           {currentTrack ? (
             (() => {
-              const clipStart = room.best_part_only ? currentTrack.start_sec : 0;
-              const clipEnd = room.best_part_only
-                ? Math.max(clipStart + 5, currentTrack.end_sec)
-                : currentTrack.duration_sec;
+              const clipStart = effectiveStart;
+              const clipEnd = effectiveEnd;
               const clipLen = Math.max(1, clipEnd - clipStart);
               const pb = room.playback_state || {
                 is_playing: false,
                 current_time_sec: 0,
+                play_full: false,
                 updated_at: 0,
               };
               const hasHostStarted = pb.updated_at > 0;
               const isPlayingNow = Boolean(pb.is_playing);
-
-              // Exact host timestamp when paused; smooth interpolation only when actively playing
-              const liveTimeSec = isPlayingNow
-                ? pb.current_time_sec + Math.max(0, (nowTs - pb.updated_at) / 1000)
-                : hasHostStarted
-                ? pb.current_time_sec
-                : clipStart;
-              const clampedTimeSec = Math.max(clipStart, Math.min(clipEnd, liveTimeSec));
+              const clampedTimeSec = Math.max(clipStart, Math.min(clipEnd, localTimeSec));
               const progressPct = Math.min(100, ((clampedTimeSec - clipStart) / clipLen) * 100);
 
               const statusLabel = isPlayingNow
@@ -275,15 +304,20 @@ export default function GuestJoinPage({
                             )}
                             {statusLabel}
                           </span>
-                          {room.best_part_only && (
+                          {room.best_part_only && !isPlayFull && (
                             <span className="inline-flex items-center gap-0.5 font-mono text-[10px] text-amber-300/85">
                               <Flame className="h-2.5 w-2.5" />
                               {formatTime(clipStart)}–{formatTime(clipEnd)}
                             </span>
                           )}
+                          {isPlayFull && (
+                            <span className="inline-flex items-center gap-0.5 font-mono text-[10px] text-violet-300/90">
+                              Play Full
+                            </span>
+                          )}
                         </div>
                         <span className="font-mono text-[10px] text-slate-400">
-                          {formatTime(clampedTimeSec)}
+                          {formatTime(clampedTimeSec)} / {formatTime(clipEnd)}
                         </span>
                       </div>
                       <p className="truncate text-xs font-bold text-white">{currentTrack.title}</p>
@@ -353,19 +387,14 @@ export default function GuestJoinPage({
                 const pb = room.playback_state || {
                   is_playing: false,
                   current_time_sec: 0,
+                  play_full: false,
                   updated_at: 0,
                 };
-                const clipStart = room.best_part_only ? currentTrack.start_sec : 0;
-                const effectiveEndSec = room.best_part_only
-                  ? Math.max(clipStart + 5, currentTrack.end_sec)
-                  : currentTrack.duration_sec;
-                const hasStarted = pb.updated_at > 0;
-                const currentTimeSec = pb.is_playing
-                  ? pb.current_time_sec + Math.max(0, (nowTs - pb.updated_at) / 1000)
-                  : hasStarted
-                  ? pb.current_time_sec
-                  : clipStart;
-                const remainingSec = Math.max(0, Math.ceil(effectiveEndSec - currentTimeSec));
+                const clampedTimeSec = Math.max(
+                  effectiveStart,
+                  Math.min(effectiveEnd, localTimeSec)
+                );
+                const remainingSec = Math.max(0, Math.ceil(effectiveEnd - clampedTimeSec));
 
                 return pb.is_playing ? (
                   <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/35 bg-amber-500/15 px-3 py-0.5 font-mono text-xs font-bold tabular-nums whitespace-nowrap text-amber-200">

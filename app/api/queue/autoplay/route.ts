@@ -10,8 +10,69 @@ import {
   saveHeatmapPreview,
   verifyHostPin,
 } from '@/lib/store';
-import { pickAutoplayRecommendation } from '@/lib/youtube-autoplay';
+import {
+  type AutoDJPrefs,
+  MAX_AUTOPLAY_SEC,
+  MIN_AUTOPLAY_SEC,
+  pickAutoplayRecommendation,
+} from '@/lib/youtube-autoplay';
+import { isBlockedMusicVideo } from '@/lib/youtube-search';
 import { isValidRoomCode } from '@/lib/utils';
+
+function parseAutoDJPrefs(raw: unknown): AutoDJPrefs | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as {
+    mode?: unknown;
+    languages?: unknown;
+    moodsByLanguage?: unknown;
+    occasions?: unknown;
+    occasionLanguages?: unknown;
+  };
+  const mode: 'language' | 'occasion' = obj.mode === 'occasion' ? 'occasion' : 'language';
+
+  const sanitizeList = (arr: unknown): string[] =>
+    Array.isArray(arr)
+      ? arr
+          .filter((item): item is string => typeof item === 'string')
+          .map((item) => item.trim().slice(0, 60))
+          .filter(Boolean)
+      : [];
+
+  const languages = sanitizeList(obj.languages);
+  const occasions = sanitizeList(obj.occasions);
+  const occasionLanguages = sanitizeList(obj.occasionLanguages);
+
+  const moodsByLanguage: Record<string, string[]> = {};
+  if (obj.moodsByLanguage && typeof obj.moodsByLanguage === 'object') {
+    for (const [lang, rawMoods] of Object.entries(obj.moodsByLanguage as Record<string, unknown>)) {
+      if (!languages.includes(lang)) continue;
+      const moods = sanitizeList(rawMoods);
+      if (moods.length > 0) moodsByLanguage[lang] = moods;
+    }
+  }
+
+  if (mode === 'occasion' && occasions.length > 0) {
+    return {
+      mode,
+      languages,
+      moodsByLanguage,
+      occasions,
+      occasionLanguages,
+    };
+  }
+
+  if (languages.length > 0) {
+    return {
+      mode: 'language',
+      languages,
+      moodsByLanguage,
+      occasions,
+      occasionLanguages,
+    };
+  }
+
+  return null;
+}
 
 export const dynamic = 'force-dynamic';
 
@@ -55,6 +116,7 @@ export async function POST(req: NextRequest) {
     const currentItemId =
       typeof body.currentItemId === 'string' ? body.currentItemId.trim() : null;
     const finishStatus = body.finishStatus === 'skipped' ? 'skipped' : 'played';
+    const prefs = parseAutoDJPrefs(body.prefs);
 
     if (!isValidRoomCode(roomCode)) {
       return NextResponse.json({ error: 'Invalid 6-digit room code' }, { status: 400 });
@@ -106,6 +168,7 @@ export async function POST(req: NextRequest) {
           seedTrack,
           excludeVideoIds: excludeIds,
           excludeTitles,
+          prefs,
         });
 
         if (!recommendation) {
@@ -172,6 +235,7 @@ export async function POST(req: NextRequest) {
         seedTrack,
         excludeVideoIds: excludeIds,
         excludeTitles,
+        prefs,
       });
       if (!recommendation) {
         return NextResponse.json({ error: 'No fresh recommendations found.' }, { status: 404 });
@@ -203,19 +267,26 @@ export async function POST(req: NextRequest) {
       markers_preview?: number[];
     } | null = null;
 
+    const preTitle = typeof pre?.title === 'string' ? pre.title.trim().slice(0, 160) : '';
+    const preAuthor =
+      typeof pre?.author === 'string' ? pre.author.trim().slice(0, 100) : 'Unknown Artist';
+    const preDuration = Math.floor(Number(pre?.duration_sec || 0));
+
     if (
       pre &&
       typeof pre.video_id === 'string' &&
       /^[a-zA-Z0-9_-]{6,15}$/.test(pre.video_id) &&
-      typeof pre.title === 'string' &&
-      pre.title.trim().length > 0
+      preTitle.length > 0 &&
+      preDuration >= MIN_AUTOPLAY_SEC &&
+      preDuration <= MAX_AUTOPLAY_SEC &&
+      !isBlockedMusicVideo(preTitle, preAuthor)
     ) {
       chosenTrack = {
         video_id: pre.video_id.trim(),
-        title: pre.title.trim().slice(0, 160),
-        author: typeof pre.author === 'string' ? pre.author.trim().slice(0, 100) : 'Unknown Artist',
+        title: preTitle,
+        author: preAuthor,
         thumbnail: typeof pre.thumbnail === 'string' ? pre.thumbnail.trim() : null,
-        duration_sec: Math.max(1, Math.floor(Number(pre.duration_sec || 180))),
+        duration_sec: preDuration,
         start_sec: Math.max(0, Math.floor(Number(pre.start_sec || 0))),
         end_sec: Math.max(5, Math.floor(Number(pre.end_sec || 60))),
         has_heatmap: Boolean(pre.has_heatmap),
@@ -236,6 +307,7 @@ export async function POST(req: NextRequest) {
         seedTrack,
         excludeVideoIds: excludeIds,
         excludeTitles,
+        prefs,
       });
       if (!rec) {
         const advanced = await advanceToNextTrack(roomCode, currentItemId, finishStatus);

@@ -9,20 +9,28 @@ import {
   Eye,
   EyeOff,
   Flame,
+  Globe2,
   History,
   KeyRound,
   ListMusic,
   Loader2,
+  Menu,
   PauseCircle,
   PlayCircle,
   QrCode,
   ShieldAlert,
   Sparkles,
   Trash2,
+  X,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { BrandLogo } from '@/components/BrandLogo';
 import { AutoDJPlayer } from '@/components/AutoDJPlayer';
+import {
+  AutoDJVibeModal,
+  type AutoDJPrefs,
+  getAutoDJPrefsKey,
+} from '@/components/AutoDJVibeModal';
 import { HostQueueList } from '@/components/HostQueueList';
 import { QRCodeModal } from '@/components/QRCodeModal';
 import { SearchAutocomplete } from '@/components/SearchAutocomplete';
@@ -46,14 +54,20 @@ function HostDashboardContent({ roomCode }: { roomCode: string }) {
 
   const [qrOpen, setQrOpen] = useState(false);
   const [showPin, setShowPin] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<QueueItem | null>(null);
   const [showHistory, setShowHistory] = useState(false);
   const [busyAction, setBusyAction] = useState<string | null>(null);
+  const headerRef = useRef<HTMLElement>(null);
   const [autoDjEnabled, setAutoDjEnabled] = useState<boolean>(true);
+  const [autoDjPrefs, setAutoDjPrefs] = useState<AutoDJPrefs | null>(null);
+  const [hasSavedAutoDjPrefs, setHasSavedAutoDjPrefs] = useState<boolean>(false);
+  const [vibeModalOpen, setVibeModalOpen] = useState<boolean>(false);
   const [livePlayback, setLivePlayback] = useState<{
     is_playing: boolean;
     current_time_sec: number;
-  }>({ is_playing: false, current_time_sec: 0 });
+    play_full?: boolean;
+  }>({ is_playing: false, current_time_sec: 0, play_full: false });
   const [autoplayRecommendation, setAutoplayRecommendation] =
     useState<AutoplayRecommendation | null>(null);
   const [autoplayLoading, setAutoplayLoading] = useState(false);
@@ -61,7 +75,30 @@ function HostDashboardContent({ roomCode }: { roomCode: string }) {
   const [excludedAutoplayIds, setExcludedAutoplayIds] = useState<string[]>([]);
   const prefetchedForTrackIdRef = useRef<string | null>(null);
 
-  // Restore Auto-DJ preference per room (default: ON)
+  // Close mobile header menu automatically when a modal opens
+  useEffect(() => {
+    if (qrOpen || vibeModalOpen || editingItem) {
+      setMobileMenuOpen(false);
+    }
+  }, [qrOpen, vibeModalOpen, editingItem]);
+
+  // Close mobile header menu when clicking/tapping outside the header
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const handleOutside = (e: MouseEvent | TouchEvent) => {
+      if (headerRef.current && !headerRef.current.contains(e.target as Node)) {
+        setMobileMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('touchstart', handleOutside);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('touchstart', handleOutside);
+    };
+  }, [mobileMenuOpen]);
+
+  // Restore Auto-DJ preference & Vibe/Language selection per room (default: ON)
   useEffect(() => {
     try {
       const saved = window.localStorage.getItem(`vibedrop_autodj_${roomCode}`);
@@ -70,30 +107,80 @@ function HostDashboardContent({ roomCode }: { roomCode: string }) {
     } catch {
       setAutoDjEnabled(true);
     }
+
+    try {
+      const rawPrefs = window.localStorage.getItem(getAutoDJPrefsKey(roomCode));
+      if (rawPrefs) {
+        const parsed = JSON.parse(rawPrefs) as Partial<AutoDJPrefs>;
+        const hasLanguages = Array.isArray(parsed.languages) && parsed.languages.length > 0;
+        const hasOccasions = Array.isArray(parsed.occasions) && parsed.occasions.length > 0;
+        if (hasLanguages || hasOccasions) {
+          setAutoDjPrefs({
+            mode: parsed.mode === 'occasion' ? 'occasion' : 'language',
+            languages: Array.isArray(parsed.languages) ? parsed.languages : [],
+            moodsByLanguage: parsed.moodsByLanguage || {},
+            occasions: Array.isArray(parsed.occasions) ? parsed.occasions : [],
+            occasionLanguages: Array.isArray(parsed.occasionLanguages)
+              ? parsed.occasionLanguages
+              : [],
+          });
+          setHasSavedAutoDjPrefs(true);
+          return;
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+    setAutoDjPrefs(null);
+    setHasSavedAutoDjPrefs(false);
   }, [roomCode]);
 
   const handleToggleAutoDj = () => {
-    setAutoDjEnabled((prev) => {
-      const next = !prev;
-      try {
-        window.localStorage.setItem(`vibedrop_autodj_${roomCode}`, String(next));
-      } catch {
-        // ignore storage errors
+    const next = !autoDjEnabled;
+    setAutoDjEnabled(next);
+    try {
+      window.localStorage.setItem(`vibedrop_autodj_${roomCode}`, String(next));
+    } catch {
+      // ignore storage errors
+    }
+    toast.info(
+      next
+        ? 'Auto-DJ Mode ON (auto-plays similar tracks when queue is empty)'
+        : 'Auto-DJ Mode OFF (stops when queue finishes)'
+    );
+    if (!next) {
+      setAutoplayRecommendation(null);
+      setAutoplaySeedKey(null);
+      prefetchedForTrackIdRef.current = null;
+    } else {
+      prefetchedForTrackIdRef.current = null;
+      if (!hasSavedAutoDjPrefs) {
+        setVibeModalOpen(true);
       }
-      toast.info(
-        next
-          ? 'Auto-DJ Mode ON (auto-plays similar tracks when queue is empty)'
-          : 'Auto-DJ Mode OFF (stops when queue finishes)'
-      );
-      if (!next) {
-        setAutoplayRecommendation(null);
-        setAutoplaySeedKey(null);
-        prefetchedForTrackIdRef.current = null;
-      } else {
-        prefetchedForTrackIdRef.current = null;
-      }
-      return next;
-    });
+    }
+  };
+
+  const handleSaveAutoDjPrefs = (prefs: AutoDJPrefs) => {
+    setAutoDjPrefs(prefs);
+    setHasSavedAutoDjPrefs(true);
+    setVibeModalOpen(false);
+    setAutoplayRecommendation(null);
+    setAutoplaySeedKey(null);
+    prefetchedForTrackIdRef.current = null;
+    try {
+      window.localStorage.setItem(getAutoDJPrefsKey(roomCode), JSON.stringify(prefs));
+    } catch {
+      // ignore storage errors
+    }
+    if (prefs.mode === 'occasion' && prefs.occasions && prefs.occasions.length > 0) {
+      const langSuffix =
+        prefs.occasionLanguages && prefs.occasionLanguages.length > 0
+          ? ` • ${prefs.occasionLanguages.join(', ')}`
+          : '';
+      toast.success(`Auto-DJ occasion saved (${prefs.occasions.join(', ')}${langSuffix})`);
+    } else {
+      toast.success(`Auto-DJ vibe saved (${prefs.languages.join(', ')})`);
+    }
   };
 
   // Verify PIN from URL query or localStorage/sessionStorage
@@ -212,6 +299,7 @@ function HostDashboardContent({ roomCode }: { roomCode: string }) {
             roomCode,
             preloadOnly: true,
             excludeVideoIds: excludedAutoplayIds,
+            prefs: autoDjPrefs,
           }),
         });
         if (res.ok) {
@@ -223,7 +311,16 @@ function HostDashboardContent({ roomCode }: { roomCode: string }) {
         setAutoplayLoading(false);
       }
     },
-    [pinVerified, hostPin, autoDjEnabled, hostHeaders, roomCode, excludedAutoplayIds, refresh]
+    [
+      pinVerified,
+      hostPin,
+      autoDjEnabled,
+      hostHeaders,
+      roomCode,
+      excludedAutoplayIds,
+      autoDjPrefs,
+      refresh,
+    ]
   );
 
   // Automatically pre-queue the next Auto-DJ banger as soon as the current song is the last track
@@ -247,7 +344,12 @@ function HostDashboardContent({ roomCode }: { roomCode: string }) {
       void fetch('/api/queue/autoplay', {
         method: 'POST',
         headers: hostHeaders,
-        body: JSON.stringify({ roomCode, action: 'recommend', excludeVideoIds: excludedAutoplayIds }),
+        body: JSON.stringify({
+          roomCode,
+          action: 'recommend',
+          excludeVideoIds: excludedAutoplayIds,
+          prefs: autoDjPrefs,
+        }),
       })
         .then((r) => (r.ok ? r.json() : null))
         .then((d) => {
@@ -268,6 +370,7 @@ function HostDashboardContent({ roomCode }: { roomCode: string }) {
     queuedItems.length,
     currentTrack,
     excludedAutoplayIds,
+    autoDjPrefs,
     autoplaySeedKey,
     autoplayLoading,
     autoplayRecommendation,
@@ -277,9 +380,10 @@ function HostDashboardContent({ roomCode }: { roomCode: string }) {
   ]);
 
   const handlePlaybackTick = useCallback(
-    (state: { is_playing: boolean; current_time_sec: number }) => {
+    (state: { is_playing: boolean; current_time_sec: number; play_full?: boolean }) => {
       setLivePlayback((prev) =>
         prev.is_playing === state.is_playing &&
+        Boolean(prev.play_full) === Boolean(state.play_full) &&
         Math.floor(prev.current_time_sec) === Math.floor(state.current_time_sec)
           ? prev
           : state
@@ -288,9 +392,9 @@ function HostDashboardContent({ roomCode }: { roomCode: string }) {
     []
   );
 
-  // Immediate Host -> Attendee real-time playback sync (play, pause, seek, heartbeat)
+  // Immediate Host -> Attendee real-time playback sync (play, pause, seek, heartbeat, play_full)
   const handlePlaybackSync = useCallback(
-    (state: { is_playing: boolean; current_time_sec: number }) => {
+    (state: { is_playing: boolean; current_time_sec: number; play_full?: boolean }) => {
       if (!hostPin) return;
       void fetch(`/api/rooms/${roomCode}/playback`, {
         method: 'POST',
@@ -404,6 +508,7 @@ function HostDashboardContent({ roomCode }: { roomCode: string }) {
         currentItemId,
         finishStatus,
         recommendation,
+        prefs: autoDjPrefs,
       }),
     });
     if (!res.ok) {
@@ -583,9 +688,12 @@ function HostDashboardContent({ roomCode }: { roomCode: string }) {
   return (
     <div className="min-h-[100dvh] flex flex-col overflow-x-clip">
       {/* Top Control Bar */}
-      <header className="sticky top-0 z-[60] border-b border-white/[0.08] bg-night-950/90 backdrop-blur-xl pt-[env(safe-area-inset-top)]">
-        <div className="mx-auto flex max-w-[1800px] flex-wrap items-center justify-between gap-2 sm:gap-3 px-3 py-2.5 sm:px-5 sm:py-3 lg:px-6">
-          <div className="flex flex-wrap items-center gap-2 sm:gap-3 min-w-0">
+      <header
+        ref={headerRef}
+        className="sticky top-0 z-[60] border-b border-white/[0.08] bg-night-950/90 backdrop-blur-xl pt-[env(safe-area-inset-top)]"
+      >
+        <div className="mx-auto flex max-w-[1800px] flex-nowrap md:flex-wrap items-center justify-between gap-2 sm:gap-3 px-3 py-2.5 sm:px-5 sm:py-3 lg:px-6">
+          <div className="flex flex-nowrap md:flex-wrap items-center gap-2 sm:gap-3 min-w-0">
             <Link href="/" className="hover:opacity-90 transition shrink-0">
               <BrandLogo size="sm" />
             </Link>
@@ -616,7 +724,24 @@ function HostDashboardContent({ roomCode }: { roomCode: string }) {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          {/* Mobile Hamburger Button */}
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen((prev) => !prev)}
+            aria-label={mobileMenuOpen ? 'Close menu' : 'Open menu'}
+            aria-expanded={mobileMenuOpen}
+            className={cn(
+              'md:hidden inline-flex min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-xl border transition',
+              mobileMenuOpen
+                ? 'border-amber-400/45 bg-amber-500/15 text-amber-200'
+                : 'border-white/10 bg-white/5 text-slate-200 hover:bg-white/10 hover:text-white'
+            )}
+          >
+            {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+          </button>
+
+          {/* Desktop Inline Controls (Unchanged) */}
+          <div className="hidden md:flex flex-wrap items-center gap-2">
             {/* Best Part Mode Toggle */}
             <button
               type="button"
@@ -653,6 +778,23 @@ function HostDashboardContent({ roomCode }: { roomCode: string }) {
               <Sparkles className="h-3.5 w-3.5 shrink-0" />
               <span className="hidden sm:inline">Auto-DJ</span>
               <span>{autoDjEnabled ? 'ON' : 'OFF'}</span>
+            </button>
+
+            {/* Vibe / Languages Settings Button */}
+            <button
+              type="button"
+              onClick={() => setVibeModalOpen(true)}
+              title="Choose Auto-DJ languages and moods"
+              className={cn(
+                'inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border px-2.5 sm:px-3 py-2 text-[11px] sm:text-xs font-semibold transition whitespace-nowrap',
+                hasSavedAutoDjPrefs
+                  ? 'border-amber-400/35 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
+                  : 'border-white/10 bg-white/5 text-slate-300 hover:bg-white/10 hover:text-white'
+              )}
+            >
+              <Globe2 className="h-3.5 w-3.5 shrink-0" />
+              <span className="hidden sm:inline">Vibe / Languages</span>
+              <span className="sm:hidden">Vibe</span>
             </button>
 
             {/* Pause Guest Requests Toggle */}
@@ -727,6 +869,120 @@ function HostDashboardContent({ roomCode }: { roomCode: string }) {
             </button>
           </div>
         </div>
+
+        {/* Mobile Slide-Down Controls Panel */}
+        {mobileMenuOpen && (
+          <div className="md:hidden border-t border-white/[0.08] bg-night-950/95 backdrop-blur-xl px-3 py-3 shadow-2xl">
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                disabled={busyAction === 'mode'}
+                onClick={handleToggleBestPart}
+                className={cn(
+                  'inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border px-3 py-2 text-xs font-bold transition whitespace-nowrap',
+                  room.best_part_only
+                    ? 'border-amber-400/40 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
+                    : 'border-cyan-400/35 bg-cyan-500/15 text-cyan-200 hover:bg-cyan-500/25'
+                )}
+              >
+                <Flame className="h-3.5 w-3.5 shrink-0" />
+                <span>{room.best_part_only ? 'Best Part Only' : 'Full Song Mode'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleToggleAutoDj}
+                className={cn(
+                  'inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border px-3 py-2 text-xs font-bold transition whitespace-nowrap',
+                  autoDjEnabled
+                    ? 'border-violet-400/45 bg-violet-500/20 text-violet-200 hover:bg-violet-500/30'
+                    : 'border-white/10 bg-white/5 text-slate-400 hover:bg-white/10 hover:text-slate-200'
+                )}
+              >
+                <Sparkles className="h-3.5 w-3.5 shrink-0" />
+                <span>Auto-DJ {autoDjEnabled ? 'ON' : 'OFF'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  setVibeModalOpen(true);
+                }}
+                className={cn(
+                  'inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border px-3 py-2 text-xs font-semibold transition whitespace-nowrap',
+                  hasSavedAutoDjPrefs
+                    ? 'border-amber-400/35 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
+                    : 'border-white/10 bg-white/5 text-slate-300 hover:bg-white/10 hover:text-white'
+                )}
+              >
+                <Globe2 className="h-3.5 w-3.5 shrink-0" />
+                <span>Vibe / Languages</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={busyAction === 'pause'}
+                onClick={handleTogglePaused}
+                className={cn(
+                  'inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border px-3 py-2 text-xs font-bold transition whitespace-nowrap',
+                  room.is_paused
+                    ? 'border-rose-400/40 bg-rose-500/20 text-rose-200 hover:bg-rose-500/30'
+                    : 'border-white/10 bg-white/5 text-slate-200 hover:bg-white/10'
+                )}
+              >
+                {room.is_paused ? (
+                  <>
+                    <PlayCircle className="h-3.5 w-3.5 shrink-0" />
+                    <span>Resume</span>
+                  </>
+                ) : (
+                  <>
+                    <PauseCircle className="h-3.5 w-3.5 shrink-0" />
+                    <span>Pause</span>
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowPin((prev) => !prev)}
+                className={cn(
+                  'inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border px-3 py-2 text-xs font-semibold transition whitespace-nowrap',
+                  showPin
+                    ? 'border-violet-400/45 bg-violet-500/20 text-violet-100'
+                    : 'border-white/10 bg-white/5 text-slate-300 hover:bg-white/10 hover:text-white'
+                )}
+                aria-expanded={showPin}
+              >
+                <KeyRound className="h-3.5 w-3.5 shrink-0 text-violet-300" />
+                {showPin ? (
+                  <>
+                    <span className="font-mono font-bold tracking-widest text-violet-100 tabular-nums">
+                      {hostPin}
+                    </span>
+                    <EyeOff className="h-3.5 w-3.5 shrink-0 text-violet-300/80" />
+                  </>
+                ) : (
+                  <>
+                    <span>Show PIN</span>
+                    <Eye className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
+                disabled={busyAction === 'clear' || queuedItems.length === 0}
+                onClick={handleClearQueue}
+                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-rose-500/25 bg-rose-500/10 px-3 py-2 text-xs font-semibold text-rose-300 hover:bg-rose-500/20 disabled:opacity-35 transition whitespace-nowrap"
+              >
+                <Trash2 className="h-3.5 w-3.5 shrink-0" />
+                <span>Clear Queue</span>
+              </button>
+            </div>
+          </div>
+        )}
       </header>
 
       {/* Main Split-Screen Host Dashboard */}
@@ -754,21 +1010,6 @@ function HostDashboardContent({ roomCode }: { roomCode: string }) {
             hasQueuedTracks={queuedItems.length > 0}
             onStartFromQueue={handleStartFromQueue}
           />
-
-          {/* Host Pro-Tip Banner (PIN intentionally omitted from page body) */}
-          <div className="glass-card flex flex-wrap items-center justify-between gap-2 rounded-2xl px-4 py-3 text-xs text-slate-400">
-            <span>
-              <strong className="text-slate-200">Host DJ Tip:</strong> Guests can join directly at{' '}
-              <Link
-                href={`/join/${roomCode}`}
-                target="_blank"
-                className="font-mono text-amber-300 underline hover:text-amber-200"
-              >
-                /join/{roomCode}
-              </Link>
-              . Drag tracks on the right to reorder on the fly.
-            </span>
-          </div>
         </section>
 
         {/* RIGHT PANEL: Inline Search + Live Queue */}
@@ -802,15 +1043,15 @@ function HostDashboardContent({ roomCode }: { roomCode: string }) {
                   if (!hasCountdownTarget || !currentTrack) {
                     return <h2 className="text-base font-extrabold text-white shrink-0">Up Next</h2>;
                   }
-                  const effectiveEndSec = room.best_part_only
-                    ? Math.max(currentTrack.start_sec + 5, currentTrack.end_sec)
-                    : currentTrack.duration_sec;
+                  const effectiveStart = room.best_part_only ? currentTrack.start_sec : 0;
+                  const effectiveEndSec =
+                    livePlayback.play_full || !room.best_part_only
+                      ? Math.max(currentTrack.duration_sec, effectiveStart + 5)
+                      : Math.max(currentTrack.end_sec, effectiveStart + 5);
                   const baseTime =
                     livePlayback.current_time_sec > 0
                       ? livePlayback.current_time_sec
-                      : room.best_part_only
-                      ? currentTrack.start_sec
-                      : 0;
+                      : effectiveStart;
                   const remainingSec = Math.max(0, Math.ceil(effectiveEndSec - baseTime));
 
                   return livePlayback.is_playing ? (
@@ -887,6 +1128,21 @@ function HostDashboardContent({ roomCode }: { roomCode: string }) {
             )}
           </div>
         </section>
+
+        {/* Host Pro-Tip Banner — always anchored at the very bottom */}
+        <div className="order-last lg:col-span-12 glass-card flex flex-wrap items-center justify-between gap-2 rounded-2xl px-4 py-3 text-xs text-slate-400">
+          <span>
+            <strong className="text-slate-200">Host DJ Tip:</strong> Guests can join directly at{' '}
+            <Link
+              href={`/join/${roomCode}`}
+              target="_blank"
+              className="font-mono text-amber-300 underline hover:text-amber-200"
+            >
+              /join/{roomCode}
+            </Link>
+            . Drag tracks on the right to reorder on the fly.
+          </span>
+        </div>
       </main>
 
       <QRCodeModal
@@ -899,6 +1155,13 @@ function HostDashboardContent({ roomCode }: { roomCode: string }) {
         item={editingItem}
         onClose={() => setEditingItem(null)}
         onSave={handleSaveClip}
+      />
+
+      <AutoDJVibeModal
+        open={vibeModalOpen}
+        initialPrefs={autoDjPrefs}
+        onClose={() => setVibeModalOpen(false)}
+        onSave={handleSaveAutoDjPrefs}
       />
     </div>
   );

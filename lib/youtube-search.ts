@@ -8,13 +8,56 @@ const MAX_MUSIC_SEC = 480; // 8 min
 const DEFAULT_MAX_RESULTS = 8;
 
 export const NON_MUSIC_TITLE_PATTERN =
-  /\b(podcast|interview|trailer|teaser|vlog|reaction|review|explained|tutorial|news|comedy|standup|stand-up|episode|full movie|scene|gameplay|shorts|unboxing|debate|documentary|lecture|audiobook|webinar|prank|skit|challenge|compilation|1 hour|2 hour|nonstop|non-stop|non stop|jukebox|vs|versus|comparison|compare|ranking|top 10|top 5|top 20|best of|mashup|megamix|playlist|slowed|reverb|8d|lofi|lo-fi|status|whatsapp|edit|behind the scenes|making of)\b/i;
+  /\b(every singer|famous song|podcast|interview|trailer|teaser|vlog|reaction|review|explained|tutorial|news|comedy|standup|stand-up|episode|full movie|scene|gameplay|shorts|unboxing|debate|documentary|lecture|audiobook|webinar|prank|skit|challenge|compilation|1 hour|2 hour|nonstop|non-stop|non stop|jukebox|vs|versus|comparison|compare|c-ompare|ranking|ranked|top 5|top 10|top 20|top 50|most viewed|most streamed|billion views|evolution of|history of|timeline|data comparison|bar chart|best of|mashup|megamix|playlist|slowed|reverb|8d|lofi|lo-fi|status|whatsapp|edits?|behind the scenes|making of)\b/i;
+
+export const NON_MUSIC_AUTHOR_PATTERN =
+  /\b(compare|c-ompare|ranking|stats|data|watchmojo|facts|top 10|chart|info|compilation|edits)\b/i;
+
+export const POSITIVE_MUSIC_AUTHOR_PATTERN =
+  /(-\s*topic\b|\bvevo\b|t-series|sony music|zee music|\byrf\b|\btips\b|saregama|speed records|universal|warner|atlantic records|columbia records|republic records|def jam|interscope|spinnin|monstercat|desi melodi|white hill|geet mp3|jatt life)/i;
+
+export const POSITIVE_MUSIC_TITLE_PATTERN =
+  /\b(official|audio|lyrics?|lyric|music video|full song|full video)\b/i;
 
 const MUSIC_AUTHOR_PATTERN =
   /(-\s*topic\b|\bvevo\b|t-series|sony music|zee music|\byrf\b|\btips\b|saregama|speed records|universal music|warner music|atlantic records|columbia records|republic records|def jam|interscope|spinnin|monstercat|desi melodi|white hill|geet mp3|jatt life|official|music|records|audio|beats|label|productions)/i;
 
 const MUSIC_SIGNAL_PATTERN =
   /\b(song|songs|audio|lyrical|lyric|lyrics|official video|music video|official audio|remix|cover|acoustic|unplugged|visualizer|ft\.?|feat\.?|prod\.?|single|track|ost|soundtrack|anthem|theme song)\b/i;
+
+/**
+ * Returns true if the video title or channel/author name matches any blocked
+ * comparison, ranking, compilation, stats, or non-music keyword (case-insensitive).
+ */
+export function isBlockedMusicVideo(
+  title: string | null | undefined,
+  author: string | null | undefined
+): boolean {
+  const safeTitle = String(title || '');
+  const safeAuthor = String(author || '');
+  return (
+    NON_MUSIC_TITLE_PATTERN.test(safeTitle) ||
+    NON_MUSIC_TITLE_PATTERN.test(safeAuthor) ||
+    NON_MUSIC_AUTHOR_PATTERN.test(safeAuthor) ||
+    NON_MUSIC_AUTHOR_PATTERN.test(safeTitle)
+  );
+}
+
+/**
+ * Returns true if the video looks like a genuine song/music upload based on
+ * official music label/channel patterns or music keywords in the title.
+ */
+export function hasPositiveMusicSignal(
+  title: string | null | undefined,
+  author: string | null | undefined
+): boolean {
+  const safeTitle = String(title || '');
+  const safeAuthor = String(author || '');
+  return (
+    POSITIVE_MUSIC_AUTHOR_PATTERN.test(safeAuthor) ||
+    POSITIVE_MUSIC_TITLE_PATTERN.test(safeTitle)
+  );
+}
 
 const TITLE_NOISE_WORDS_PATTERN =
   /\b(official|video|full|song|audio|lyrical|lyric|hd|4k|music|version|extended|remix|ft|feat|presents)\b/g;
@@ -83,9 +126,10 @@ function isMusicCandidate(video: {
 
   const title = String(video.title || '');
   if (!title.trim()) return false;
-  if (NON_MUSIC_TITLE_PATTERN.test(title)) return false;
 
   const author = String(video.author?.name || '');
+  if (isBlockedMusicVideo(title, author)) return false;
+
   const description = String(video.description || '');
 
   const hasMusicAuthor = MUSIC_AUTHOR_PATTERN.test(author);

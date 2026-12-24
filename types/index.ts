@@ -5,6 +5,7 @@ export type RealtimeMode = 'supabase' | 'local';
 export interface PlaybackState {
   is_playing: boolean;
   current_time_sec: number;
+  play_full?: boolean;
   updated_at: number;
 }
 

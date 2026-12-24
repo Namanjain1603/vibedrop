@@ -17,6 +17,7 @@ import { generateHostPin, generateRoomCode } from './utils';
 const DEFAULT_PLAYBACK_STATE: PlaybackState = {
   is_playing: false,
   current_time_sec: 0,
+  play_full: false,
   updated_at: 0,
 };
 
@@ -64,6 +65,7 @@ function normalizePlaybackState(raw?: Partial<PlaybackState> | null): PlaybackSt
     current_time_sec: Number.isFinite(Number(raw.current_time_sec))
       ? Math.max(0, Number(raw.current_time_sec))
       : 0,
+    play_full: Boolean(raw.play_full),
     updated_at: Number.isFinite(Number(raw.updated_at)) ? Number(raw.updated_at) : 0,
   };
 }
@@ -236,11 +238,12 @@ export async function getRoomSnapshot(roomCode: string): Promise<RoomSnapshot | 
 
 export async function updateRoomPlaybackState(
   roomCode: string,
-  state: { is_playing: boolean; current_time_sec: number }
+  state: { is_playing: boolean; current_time_sec: number; play_full?: boolean }
 ): Promise<PlaybackState> {
   const next: PlaybackState = {
     is_playing: Boolean(state.is_playing),
     current_time_sec: Math.max(0, Number(state.current_time_sec) || 0),
+    play_full: Boolean(state.play_full),
     updated_at: Date.now(),
   };
 

@@ -19,8 +19,18 @@ export async function POST(
       return NextResponse.json({ error: 'Invalid 6-digit room code' }, { status: 400 });
     }
 
-    const body = await req.json().catch(() => ({}));
-    const hostPin = req.headers.get('x-host-pin') || body.hostPin;
+    let body: Record<string, unknown> = {};
+    try {
+      const rawText = await req.text();
+      if (rawText) {
+        body = JSON.parse(rawText) as Record<string, unknown>;
+      }
+    } catch {
+      body = {};
+    }
+    const headerPin = req.headers.get('x-host-pin');
+    const bodyPin = typeof body.hostPin === 'string' ? body.hostPin : null;
+    const hostPin = headerPin || bodyPin;
     const isHost = await verifyHostPin(roomCode, hostPin);
     if (!isHost) {
       return NextResponse.json({ error: 'Invalid host PIN' }, { status: 403 });
@@ -32,12 +42,14 @@ export async function POST(
     }
 
     const is_playing = Boolean(body.is_playing);
+    const play_full = Boolean(body.play_full);
     const rawTime = Number(body.current_time_sec ?? 0);
     const current_time_sec = Number.isFinite(rawTime) ? Math.max(0, Number(rawTime.toFixed(2))) : 0;
 
     const playback_state = await updateRoomPlaybackState(roomCode, {
       is_playing,
       current_time_sec,
+      play_full,
     });
 
     return NextResponse.json({ playback_state });

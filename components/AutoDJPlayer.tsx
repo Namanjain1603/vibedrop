@@ -119,6 +119,27 @@ function otherSlot(slot: SlotId): SlotId {
   return slot === 'A' ? 'B' : 'A';
 }
 
+function buildFallbackHeatmap(
+  startSec: number,
+  endSec: number,
+  durationSec: number,
+  barCount = 48
+): number[] {
+  const safeDuration = Math.max(1, durationSec || 1);
+  const startRatio = Math.max(0, Math.min(1, startSec / safeDuration));
+  const endRatio = Math.max(startRatio + 0.05, Math.min(1, endSec / safeDuration));
+  const centerRatio = (startRatio + endRatio) / 2;
+  const spread = Math.max(0.14, (endRatio - startRatio) * 0.9);
+
+  return Array.from({ length: barCount }, (_, idx) => {
+    const ratio = idx / Math.max(1, barCount - 1);
+    const dist = (ratio - centerRatio) / spread;
+    const peak = Math.exp(-(dist * dist) * 1.6);
+    const ripple = 0.08 * Math.sin(idx * 1.7) + 0.05 * Math.cos(idx * 0.9);
+    return Math.max(0.16, Math.min(1, 0.24 + peak * 0.68 + ripple));
+  });
+}
+
 let ytApiPromise: Promise<void> | null = null;
 
 function loadYouTubeIframeAPI(): Promise<void> {
@@ -172,8 +193,16 @@ interface AutoDJPlayerProps {
   ) => Promise<QueueItem | null>;
   onInvalidateAutoplay: (failedVideoId: string) => void;
   onRequestAutoplayPreload?: (currentTrackId: string) => void;
-  onPlaybackSync?: (state: { is_playing: boolean; current_time_sec: number }) => void;
-  onPlaybackTick?: (state: { is_playing: boolean; current_time_sec: number }) => void;
+  onPlaybackSync?: (state: {
+    is_playing: boolean;
+    current_time_sec: number;
+    play_full?: boolean;
+  }) => void;
+  onPlaybackTick?: (state: {
+    is_playing: boolean;
+    current_time_sec: number;
+    play_full?: boolean;
+  }) => void;
   onEditTimestamps: (item: QueueItem) => void;
   onFallbackVideoReplaced?: (
     itemId: string,
@@ -191,6 +220,8 @@ export function AutoDJPlayer({
   autoDjEnabled,
   bestPartOnly,
   heatmapPreview,
+  roomCode,
+  hostPin,
   onAdvanceNext,
   onCommitAutoplay,
   onInvalidateAutoplay,
@@ -229,11 +260,15 @@ export function AutoDJPlayer({
   const [isPlaying, setIsPlaying] = useState(false);
   const [isBuffering, setIsBuffering] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
+  const [trackDuration, setTrackDuration] = useState(0);
+  const [playFullCurrent, setPlayFullCurrent] = useState(false);
   const [masterVolume, setMasterVolume] = useState(100);
   const [muted, setMuted] = useState(false);
   const [fadingState, setFadingState] = useState<'none' | 'in' | 'crossfade'>('none');
   const [preloadState, setPreloadState] = useState<'idle' | 'cued' | 'buffering' | 'ready'>('idle');
   const [preloadLabel, setPreloadLabel] = useState<string | null>(null);
+  const [fetchedHeatmaps, setFetchedHeatmaps] = useState<Record<string, number[]>>({});
+  const heatmapFetchAttemptedRef = useRef<Set<string>>(new Set());
 
   // Latest prop refs for callbacks & 250ms poll loop
   const trackRef = useRef<QueueItem | null>(currentTrack);
@@ -241,7 +276,13 @@ export function AutoDJPlayer({
   const autoplayRecRef = useRef<AutoplayRecommendation | null>(autoplayRecommendation);
   const autoDjRef = useRef(autoDjEnabled);
   const bestPartRef = useRef(bestPartOnly);
+  const playFullRef = useRef(playFullCurrent);
   const unlockedRef = useRef(unlocked);
+  const currentTimeRef = useRef(currentTime);
+  const roomCodeRef = useRef(roomCode);
+  const hostPinRef = useRef(hostPin);
+  const pendingOutgoingSlotRef = useRef<SlotId | null>(null);
+  const didInitialPauseSyncRef = useRef(false);
   const masterVolRef = useRef(masterVolume);
   const mutedRef = useRef(muted);
   const onAdvanceRef = useRef(onAdvanceNext);
@@ -255,7 +296,9 @@ export function AutoDJPlayer({
   const isPlayingRef = useRef(isPlaying);
   const prefetchedForTrackIdRef = useRef<string | null>(null);
   const clearSlotFadeRef = useRef<(slot: SlotId) => void>(() => {});
-  const emitPlaybackRef = useRef<(playing: boolean, timeSec: number) => void>(() => {});
+  const emitPlaybackRef = useRef<
+    (playing: boolean, timeSec: number, playFullOverride?: boolean) => void
+  >(() => {});
   const handleSlotErrorRef = useRef<(slotId: SlotId, code: number) => Promise<void>>(
     async () => {}
   );
@@ -265,7 +308,11 @@ export function AutoDJPlayer({
   autoplayRecRef.current = autoplayRecommendation;
   autoDjRef.current = autoDjEnabled;
   bestPartRef.current = bestPartOnly;
+  playFullRef.current = playFullCurrent;
   unlockedRef.current = unlocked;
+  currentTimeRef.current = currentTime;
+  roomCodeRef.current = roomCode;
+  hostPinRef.current = hostPin;
   masterVolRef.current = masterVolume;
   mutedRef.current = muted;
   onAdvanceRef.current = onAdvanceNext;
@@ -277,18 +324,25 @@ export function AutoDJPlayer({
   onReplaceRef.current = onFallbackVideoReplaced;
   isPlayingRef.current = isPlaying;
 
-  const emitPlayback = useCallback((playing: boolean, timeSec: number) => {
-    const safeTime = Math.max(0, Number(timeSec) || 0);
-    onPlaybackSyncRef.current?.({
-      is_playing: playing,
-      current_time_sec: safeTime,
-    });
-    lastTickKeyRef.current = `${playing ? 1 : 0}:${Math.floor(safeTime)}`;
-    onPlaybackTickRef.current?.({
-      is_playing: playing,
-      current_time_sec: safeTime,
-    });
-  }, []);
+  const emitPlayback = useCallback(
+    (playing: boolean, timeSec: number, playFullOverride?: boolean) => {
+      const safeTime = Math.max(0, Number(timeSec) || 0);
+      const effectivePlayFull =
+        typeof playFullOverride === 'boolean' ? playFullOverride : playFullRef.current;
+      onPlaybackSyncRef.current?.({
+        is_playing: playing,
+        current_time_sec: safeTime,
+        play_full: effectivePlayFull,
+      });
+      lastTickKeyRef.current = `${playing ? 1 : 0}:${effectivePlayFull ? 1 : 0}:${Math.floor(safeTime)}`;
+      onPlaybackTickRef.current?.({
+        is_playing: playing,
+        current_time_sec: safeTime,
+        play_full: effectivePlayFull,
+      });
+    },
+    []
+  );
 
   const clearSlotFade = useCallback((slot: SlotId) => {
     const t = fadeTimersRef.current[slot];
@@ -299,6 +353,40 @@ export function AutoDJPlayer({
   }, []);
   clearSlotFadeRef.current = clearSlotFade;
   emitPlaybackRef.current = emitPlayback;
+
+  const finalizePendingOutgoing = useCallback(
+    (incomingSlotId: SlotId) => {
+      setVisualSlot(incomingSlotId);
+      const outId = pendingOutgoingSlotRef.current;
+      if (!outId || outId === incomingSlotId) {
+        pendingOutgoingSlotRef.current = null;
+        return;
+      }
+      pendingOutgoingSlotRef.current = null;
+      clearSlotFade(outId);
+      const outSlot = slotsRef.current[outId];
+      try {
+        outSlot.player?.pauseVideo();
+        outSlot.player?.setVolume(0);
+      } catch {
+        // ignore
+      }
+      outSlot.loadedKey = null;
+      outSlot.videoId = null;
+      outSlot.queueItem = null;
+      outSlot.recommendation = null;
+      outSlot.bufferedReady = false;
+      outSlot.prebufferStarted = false;
+      outSlot.isPreloading = false;
+      if (preloadedItemIdRef.current === null && preloadedVideoIdRef.current === null) {
+        setPreloadState('idle');
+        setPreloadLabel(null);
+      }
+    },
+    [clearSlotFade]
+  );
+  const finalizePendingOutgoingRef = useRef(finalizePendingOutgoing);
+  finalizePendingOutgoingRef.current = finalizePendingOutgoing;
 
   const fadeSlotVolume = useCallback(
     (slot: SlotId, from: number, to: number, durationMs: number, onDone?: () => void) => {
@@ -483,10 +571,10 @@ export function AutoDJPlayer({
       return;
     }
 
-    // Keep the standby deck cleanly cued via cueVideoById() only — calling playVideo()
-    // on a second hidden YouTube iframe steals media focus and freezes Deck A in Brave/mobile.
-    // Do not mark bufferedReady true for a cued-only deck so track switches stay on Deck A
-    // with a clean loadVideoById() + playVideo() instead of stalling on a black screen.
+    // Keep the standby deck cleanly cued via cueVideoById() parked right at start_sec.
+    // Do not call playVideo() on a hidden iframe during playback of Deck A (it can steal
+    // media focus in Brave/mobile). Mark prebufferStarted so performDualCrossfade() knows
+    // to immediately loadVideoById() + playVideo() on swap while fading outgoing audio out.
     standby.prebufferStarted = true;
     standby.isPreloading = false;
     standby.bufferedReady = false;
@@ -513,7 +601,6 @@ export function AutoDJPlayer({
         Boolean(desired) &&
         incoming.ready &&
         incoming.player &&
-        incoming.bufferedReady &&
         incoming.loadedKey === desired!.key &&
         (desired!.kind === 'queue'
           ? Boolean(currentQueueFirstItem) &&
@@ -523,13 +610,14 @@ export function AutoDJPlayer({
             preloadedItemIdRef.current === null &&
             preloadedVideoIdRef.current === desired!.video_id);
 
-      // Case A: Standby matches the exact live #1 target -> INSTANT ZERO-LAG DUAL CROSSFADE!
+      // Case A: Standby matches the exact live #1 target -> ZERO-GAP DUAL CROSSFADE!
+      // Keep outgoing audio fading over ~2s and NEVER pause outgoing until incoming emits PLAYING.
       if (standbyMatchesLiveTarget && desired && incoming.player) {
         const incomingStart = bestPartRef.current ? desired.start_sec : 0;
 
-        // Immediately swap active role
+        // Swap active role; visualSlot flips inside onStateChange(PLAYING) to prevent black flash
         activeSlotRef.current = incomingId;
-        setVisualSlot(incomingId);
+        pendingOutgoingSlotRef.current = outgoingId;
         fadingOutTrackRef.current = null;
         setFadingState('crossfade');
         setCurrentTime(incomingStart);
@@ -538,12 +626,14 @@ export function AutoDJPlayer({
         preloadedItemIdRef.current = null;
         preloadedVideoIdRef.current = null;
 
-        // Cancel any lingering pre-buffer pause flag on incoming slot
+        // Cancel any lingering pre-buffer flags on incoming slot
+        const wasBuffered = incoming.bufferedReady;
         incoming.isPreloading = false;
         incoming.bufferedReady = false;
         incoming.prebufferStarted = false;
 
-        // Start incoming playback silently at 0 -> masterVolume
+        // Start incoming playback at 0 -> masterVolume. If cued-only (not buffered),
+        // immediately loadVideoById() + playVideo() so it never stalls on a black screen/spinner.
         try {
           if (!mutedRef.current) {
             incoming.player.unMute();
@@ -551,46 +641,39 @@ export function AutoDJPlayer({
           } else {
             incoming.player.mute();
           }
-          // Always call loadVideoById() right before playVideo() — relying on a cued-only
-          // playVideo() causes black screen / infinite spinner on Brave & mobile browsers.
-          incoming.player.loadVideoById({
-            videoId: desired.video_id,
-            startSeconds: incomingStart,
-          });
+          const incomingState = incoming.player.getPlayerState?.();
+          const playingState = window.YT?.PlayerState.PLAYING ?? 1;
+          if (!wasBuffered || incomingState !== playingState) {
+            incoming.player.loadVideoById({
+              videoId: desired.video_id,
+              startSeconds: incomingStart,
+            });
+          }
           incoming.player.playVideo();
         } catch {
           // fallback handled by player error event
         }
-        emitPlayback(true, incomingStart);
+        emitPlayback(true, incomingStart, false);
 
-        // Crossfade simultaneously: Outgoing 100->0, Incoming 0->100
+        // Fade outgoing audio down smoothly over ~2s while incoming starts;
+        // actual pauseVideo() on outgoing runs ONLY when incoming emits YT.PlayerState.PLAYING.
         if (outgoing.player) {
-          fadeSlotVolume(outgoingId, masterVolRef.current, 0, fadeDurationMs);
+          fadeSlotVolume(
+            outgoingId,
+            masterVolRef.current,
+            0,
+            Math.max(650, Math.min(2000, fadeDurationMs))
+          );
         }
         fadeSlotVolume(incomingId, 0, masterVolRef.current, fadeDurationMs, () => {
           setFadingState('none');
         });
 
-        // Pause & clean up outgoing slot right after fade finishes (never touch if it became active again)
-        if (cleanupTimerRef.current) clearTimeout(cleanupTimerRef.current);
-        cleanupTimerRef.current = setTimeout(() => {
-          if (outgoingId === activeSlotRef.current) return;
-          try {
-            outgoing.player?.pauseVideo();
-            outgoing.player?.setVolume(0);
-          } catch {
-            // ignore
-          }
-          outgoing.loadedKey = null;
-          outgoing.videoId = null;
-          outgoing.queueItem = null;
-          outgoing.recommendation = null;
-          outgoing.bufferedReady = false;
-          outgoing.prebufferStarted = false;
-          outgoing.isPreloading = false;
-          setPreloadState('idle');
-          setPreloadLabel(null);
-        }, fadeDurationMs + 150);
+        // Cancel any prior cleanup timer so outgoing is never paused before incoming plays
+        if (cleanupTimerRef.current) {
+          clearTimeout(cleanupTimerRef.current);
+          cleanupTimerRef.current = null;
+        }
 
         // Remember incoming key so React re-render doesn't cold-reload the playing slot
         pendingCommittedKeyRef.current = `${incoming.videoId}`;
@@ -628,14 +711,12 @@ export function AutoDJPlayer({
       }
       setFadingState('none');
       if (outgoing.player) {
-        fadeSlotVolume(outgoingId, masterVolRef.current, 0, Math.min(800, fadeDurationMs), () => {
-          if (outgoingId === activeSlotRef.current) return;
-          try {
-            outgoing.player?.pauseVideo();
-          } catch {
-            // ignore
-          }
-        });
+        fadeSlotVolume(
+          outgoingId,
+          masterVolRef.current,
+          0,
+          Math.max(650, Math.min(2000, fadeDurationMs))
+        );
       }
 
       if (!nextQueuedRef.current && autoDjRef.current) {
@@ -859,6 +940,7 @@ export function AutoDJPlayer({
             if (!isActive) return;
 
             if (event.data === YTState.PLAYING) {
+              finalizePendingOutgoingRef.current(slotId);
               setIsPlaying(true);
               setIsBuffering(false);
               try {
@@ -931,6 +1013,48 @@ export function AutoDJPlayer({
   const currentTrackId = currentTrack?.id ?? null;
   const currentTrackVideoId = currentTrack?.video_id ?? null;
 
+  // Reset per-track Play Full toggle and cached duration whenever the track changes
+  useEffect(() => {
+    playFullRef.current = false;
+    setPlayFullCurrent(false);
+    setTrackDuration(0);
+  }, [currentTrackId]);
+
+  // Background-fetch real heatmap points whenever currentTrack lacks them
+  useEffect(() => {
+    if (!currentTrackVideoId) return;
+    if (heatmapPreview && heatmapPreview.length > 0) return;
+    if (fetchedHeatmaps[currentTrackVideoId]?.length) return;
+    if (heatmapFetchAttemptedRef.current.has(currentTrackVideoId)) return;
+
+    heatmapFetchAttemptedRef.current.add(currentTrackVideoId);
+    let cancelled = false;
+    const durationSec = trackRef.current?.duration_sec || 0;
+
+    void fetch('/api/heatmap', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ videoId: currentTrackVideoId, durationSec }),
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (cancelled || !data) return;
+        if (Array.isArray(data.markers_preview) && data.markers_preview.length > 0) {
+          setFetchedHeatmaps((prev) => ({
+            ...prev,
+            [currentTrackVideoId]: data.markers_preview as number[],
+          }));
+        }
+      })
+      .catch(() => {
+        // Keep synthetic fallback heatmap bar on failure
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [currentTrackVideoId, heatmapPreview, fetchedHeatmaps]);
+
   useEffect(() => {
     const activeTrack = trackRef.current;
     if (!bothReady || !unlocked || !activeTrack) return;
@@ -954,11 +1078,11 @@ export function AutoDJPlayer({
       return;
     }
 
-    // Host clicked "Play Now" on the track that was ALREADY pre-buffered in standby!
-    if (standby.ready && standby.player && standby.bufferedReady && standby.loadedKey === loadKey) {
+    // Host clicked "Play Now" on the track that was ALREADY cued/preloaded in standby!
+    if (standby.ready && standby.player && standby.loadedKey === loadKey) {
       const startAt = bestPartRef.current ? activeTrack.start_sec : 0;
       activeSlotRef.current = standbyId;
-      setVisualSlot(standbyId);
+      pendingOutgoingSlotRef.current = activeId;
       setCurrentTime(startAt);
       fadingOutTrackRef.current = null;
 
@@ -969,23 +1093,17 @@ export function AutoDJPlayer({
       preloadedItemIdRef.current = null;
       preloadedVideoIdRef.current = null;
 
+      // Fade outgoing smoothly without pausing until incoming emits PLAYING
       if (active.player) {
-        fadeSlotVolume(activeId, masterVolRef.current, 0, 500, () => {
-          if (activeId === activeSlotRef.current) return;
-          try {
-            active.player?.pauseVideo();
-          } catch {
-            // ignore
-          }
-          active.loadedKey = null;
-          active.videoId = null;
-        });
+        fadeSlotVolume(activeId, masterVolRef.current, 0, 1200);
       }
 
       try {
         if (!mutedRef.current) {
           standby.player.unMute();
           standby.player.setVolume(0);
+        } else {
+          standby.player.mute();
         }
         standby.player.loadVideoById({
           videoId: activeTrack.video_id,
@@ -1099,17 +1217,26 @@ export function AutoDJPlayer({
       }
 
       setCurrentTime(ct);
+      if (dur > 0) setTrackDuration((prev) => (Math.abs(prev - dur) >= 1 ? dur : prev));
 
       const playingNow = pState === (window.YT?.PlayerState.PLAYING ?? 1);
-      const tickKey = `${playingNow ? 1 : 0}:${Math.floor(ct)}`;
+      const playFullNow = playFullRef.current;
+      const tickKey = `${playingNow ? 1 : 0}:${playFullNow ? 1 : 0}:${Math.floor(ct)}`;
       if (tickKey !== lastTickKeyRef.current) {
         lastTickKeyRef.current = tickKey;
-        onPlaybackTickRef.current?.({ is_playing: playingNow, current_time_sec: ct });
+        onPlaybackTickRef.current?.({
+          is_playing: playingNow,
+          current_time_sec: ct,
+          play_full: playFullNow,
+        });
       }
       if (!playingNow) return;
 
       const effectiveStartSec = bestPartRef.current ? t.start_sec : 0;
-      const effectiveEndSec = bestPartRef.current ? Math.max(t.start_sec + 5, t.end_sec) : dur;
+      const enforceClipEnd = bestPartRef.current && !playFullNow;
+      const effectiveEndSec = enforceClipEnd
+        ? Math.max(t.end_sec, effectiveStartSec + 5)
+        : Math.max(t.duration_sec, effectiveStartSec + 5);
       const remaining = effectiveEndSec - ct;
 
       // Guard against transient 0s/initial buffer readings right after seek/load
@@ -1131,10 +1258,10 @@ export function AutoDJPlayer({
         triggerPrebuffer();
       }
 
-      // Smooth simultaneous dual crossfade 3s before end_sec (Best Part Mode),
+      // Smooth simultaneous dual crossfade 3s before end_sec (Best Part Mode unless Play Full is active),
       // or immediate advance at effectiveEndSec - 0.5 if fade hasn't fired yet
       if (
-        bestPartRef.current &&
+        enforceClipEnd &&
         ct >= effectiveStartSec + 2 &&
         (ct >= effectiveEndSec - 3 || ct >= effectiveEndSec - 0.5) &&
         fadingOutTrackRef.current !== t.id &&
@@ -1169,9 +1296,68 @@ export function AutoDJPlayer({
     return () => clearInterval(hb);
   }, [bothReady, unlocked, currentTrackId, isPlaying]);
 
-  // Broadcast stopped/paused cleanly on unmount
+  // Immediately sync Paused on fresh Host load (before Start Party Player is clicked)
   useEffect(() => {
+    if (didInitialPauseSyncRef.current || unlocked || !roomCode || !hostPin) return;
+    didInitialPauseSyncRef.current = true;
+    void fetch(`/api/rooms/${roomCode}/playback`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-host-pin': hostPin,
+      },
+      body: JSON.stringify({
+        is_playing: false,
+        current_time_sec: 0,
+        play_full: false,
+        hostPin,
+      }),
+      keepalive: true,
+    }).catch(() => {});
+  }, [roomCode, hostPin, unlocked]);
+
+  // Sync Paused immediately when Host reloads or closes the tab
+  useEffect(() => {
+    const sendUnloadPause = () => {
+      const rc = roomCodeRef.current;
+      const pin = hostPinRef.current;
+      if (!rc || !pin) return;
+      const payload = JSON.stringify({
+        is_playing: false,
+        current_time_sec: Math.max(0, Number(currentTimeRef.current) || 0),
+        play_full: playFullRef.current,
+        hostPin: pin,
+      });
+      const url = `/api/rooms/${rc}/playback`;
+      let sent = false;
+      try {
+        if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
+          sent = navigator.sendBeacon(
+            url,
+            new Blob([payload], { type: 'application/json' })
+          );
+        }
+      } catch {
+        sent = false;
+      }
+      if (!sent) {
+        void fetch(url, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-host-pin': pin,
+          },
+          body: payload,
+          keepalive: true,
+        }).catch(() => {});
+      }
+    };
+
+    window.addEventListener('beforeunload', sendUnloadPause);
+    window.addEventListener('pagehide', sendUnloadPause);
     return () => {
+      window.removeEventListener('beforeunload', sendUnloadPause);
+      window.removeEventListener('pagehide', sendUnloadPause);
       if (unlockedRef.current) {
         onPlaybackSyncRef.current?.({ is_playing: false, current_time_sec: 0 });
       }
@@ -1281,14 +1467,32 @@ export function AutoDJPlayer({
     }
   };
 
+  const effectiveDuration =
+    currentTrack?.duration_sec && currentTrack.duration_sec > 0
+      ? currentTrack.duration_sec
+      : trackDuration > 0
+      ? trackDuration
+      : 1;
   const clipStart = bestPartOnly && currentTrack ? currentTrack.start_sec : 0;
   const clipEnd =
-    bestPartOnly && currentTrack
-      ? Math.max(clipStart + 5, currentTrack.end_sec)
-      : currentTrack?.duration_sec || 1;
+    playFullCurrent || !bestPartOnly
+      ? Math.max(effectiveDuration, clipStart + 5)
+      : Math.max(currentTrack?.end_sec || 0, clipStart + 5);
   const clipLength = Math.max(1, clipEnd - clipStart);
   const clipElapsed = Math.max(0, Math.min(clipLength, currentTime - clipStart));
   const progressPct = Math.min(100, (clipElapsed / clipLength) * 100);
+  const activeHeatmap =
+    heatmapPreview && heatmapPreview.length > 0
+      ? heatmapPreview
+      : currentTrack && fetchedHeatmaps[currentTrack.video_id]?.length
+      ? fetchedHeatmaps[currentTrack.video_id]
+      : currentTrack
+      ? buildFallbackHeatmap(
+          currentTrack.start_sec,
+          currentTrack.end_sec,
+          currentTrack.duration_sec
+        )
+      : [];
 
   return (
     <div className="glass-panel flex flex-col overflow-hidden rounded-3xl shadow-glass">
@@ -1487,34 +1691,32 @@ export function AutoDJPlayer({
               </button>
             </div>
 
-            {/* Heatmap Waveform Mini Visualization */}
-            {heatmapPreview && heatmapPreview.length > 0 && (
-              <div className="space-y-1">
-                <div className="flex h-9 items-end gap-[2px] rounded-xl bg-night-950/70 px-2 py-1.5 border border-white/[0.06]">
-                  {heatmapPreview.map((val, idx) => {
-                    const barRatio = idx / heatmapPreview.length;
-                    const startRatio = currentTrack.start_sec / Math.max(1, currentTrack.duration_sec);
-                    const endRatio = currentTrack.end_sec / Math.max(1, currentTrack.duration_sec);
-                    const inClip = barRatio >= startRatio && barRatio <= endRatio;
-                    return (
-                      <div
-                        key={idx}
-                        style={{ height: `${Math.max(14, val * 100)}%` }}
-                        className={cn(
-                          'flex-1 rounded-full transition-colors',
-                          inClip ? 'bg-gradient-to-t from-orange-500 to-amber-300' : 'bg-white/15'
-                        )}
-                      />
-                    );
-                  })}
-                </div>
-                <div className="flex justify-between font-mono text-[10px] text-slate-500 px-1">
-                  <span>0:00</span>
-                  <span className="text-amber-300/90">YouTube Most Replayed Heatmap</span>
-                  <span>{formatTime(currentTrack.duration_sec)}</span>
-                </div>
+            {/* Heatmap Waveform Mini Visualization (always rendered for Deck A & Deck B consistency) */}
+            <div className="space-y-1">
+              <div className="flex h-9 items-end gap-[2px] rounded-xl bg-night-950/70 px-2 py-1.5 border border-white/[0.06]">
+                {activeHeatmap.map((val, idx) => {
+                  const barRatio = idx / activeHeatmap.length;
+                  const startRatio = currentTrack.start_sec / Math.max(1, currentTrack.duration_sec);
+                  const endRatio = currentTrack.end_sec / Math.max(1, currentTrack.duration_sec);
+                  const inClip = barRatio >= startRatio && barRatio <= endRatio;
+                  return (
+                    <div
+                      key={idx}
+                      style={{ height: `${Math.max(14, val * 100)}%` }}
+                      className={cn(
+                        'flex-1 rounded-full transition-colors',
+                        inClip ? 'bg-gradient-to-t from-orange-500 to-amber-300' : 'bg-white/15'
+                      )}
+                    />
+                  );
+                })}
               </div>
-            )}
+              <div className="flex justify-between font-mono text-[10px] text-slate-500 px-1">
+                <span>0:00</span>
+                <span className="text-amber-300/90">YouTube Most Replayed Heatmap</span>
+                <span>{formatTime(currentTrack.duration_sec)}</span>
+              </div>
+            </div>
 
             {/* Clip Progress Bar */}
             <div className="space-y-1.5">
@@ -1530,7 +1732,9 @@ export function AutoDJPlayer({
                   <span className="text-slate-600">/ clip {formatTime(clipElapsed)}</span>
                 </span>
                 <span>
-                  {bestPartOnly ? `Ends at ${formatTime(clipEnd)}` : formatTime(currentTrack.duration_sec)}
+                  {bestPartOnly || playFullCurrent
+                    ? `Ends at ${formatTime(clipEnd)}`
+                    : formatTime(effectiveDuration)}
                 </span>
               </div>
             </div>
@@ -1570,6 +1774,35 @@ export function AutoDJPlayer({
                 >
                   <SkipForward className="h-4 w-4 text-amber-400" />
                   Skip
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !playFullRef.current;
+                    playFullRef.current = next;
+                    setPlayFullCurrent(next);
+                    if (next) fadingOutTrackRef.current = null;
+                    let liveCt = currentTimeRef.current;
+                    try {
+                      const player = slotsRef.current[activeSlotRef.current].player;
+                      if (player) liveCt = player.getCurrentTime() || liveCt;
+                    } catch {
+                      // use currentTimeRef fallback
+                    }
+                    emitPlayback(isPlayingRef.current, liveCt, next);
+                  }}
+                  aria-pressed={playFullCurrent}
+                  title="Play current track until its full YouTube ending"
+                  className={cn(
+                    'inline-flex min-h-[44px] items-center gap-1.5 rounded-2xl border px-3.5 text-xs font-bold transition active:scale-95',
+                    playFullCurrent
+                      ? 'border-amber-400/50 bg-gradient-to-r from-amber-500/25 to-violet-500/25 text-amber-200 shadow-glow'
+                      : 'border-white/10 bg-white/5 text-slate-200 hover:bg-white/10 hover:text-white'
+                  )}
+                >
+                  <Music className={cn('h-4 w-4', playFullCurrent ? 'text-amber-300' : 'text-violet-300')} />
+                  Play Full
                 </button>
               </div>
 
